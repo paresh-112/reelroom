@@ -1,0 +1,177 @@
+"use client";
+
+import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+
+/**
+ * Signaling only carries the small "how do I reach you" messages (offers, answers, ICE candidates).
+ * Video and audio never go through it: they flow directly between phones/laptops (or via TURN).
+ */
+
+export type PeerInfo = { id: string; name: string };
+
+export type SignalHandlers = {
+  /** Full list of other people currently in the room (called on every change). */
+  onPeers: (peers: PeerInfo[]) => void;
+  /** A message addressed to us. */
+  onMessage: (from: string, data: unknown) => void;
+  /** Connection to the signaling service went up or down. */
+  onStatus?: (online: boolean) => void;
+};
+
+export interface Signaling {
+  readonly kind: "supabase" | "local";
+  join(): Promise<void>;
+  send(to: string, data: unknown): void;
+  leave(): void;
+}
+
+type Envelope = { from: string; to: string; data: unknown };
+
+export function createSignaling(roomId: string, self: PeerInfo, handlers: SignalHandlers): Signaling {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (url && key) return new SupabaseSignaling(url, key, roomId, self, handlers);
+  // No Supabase keys: only works between tabs of the same browser. Handy for testing.
+  return new LocalSignaling(roomId, self, handlers);
+}
+
+class SupabaseSignaling implements Signaling {
+  readonly kind = "supabase" as const;
+  private channel: RealtimeChannel | null = null;
+  private client;
+
+  constructor(
+    url: string,
+    key: string,
+    private roomId: string,
+    private self: PeerInfo,
+    private handlers: SignalHandlers,
+  ) {
+    this.client = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      realtime: { params: { eventsPerSecond: 20 } },
+    });
+  }
+
+  async join() {
+    const channel = this.client.channel(`reelroom:${this.roomId}`, {
+      config: { presence: { key: this.self.id }, broadcast: { self: false, ack: false } },
+    });
+    this.channel = channel;
+
+    channel.on("presence", { event: "sync" }, () => {
+      const state = channel.presenceState<{ name: string }>();
+      const peers: PeerInfo[] = [];
+      for (const [id, metas] of Object.entries(state)) {
+        if (id === this.self.id) continue;
+        peers.push({ id, name: metas[0]?.name ?? "Friend" });
+      }
+      this.handlers.onPeers(peers);
+    });
+
+    channel.on("broadcast", { event: "signal" }, ({ payload }) => {
+      const msg = payload as Envelope;
+      if (msg?.to === this.self.id) this.handlers.onMessage(msg.from, msg.data);
+    });
+
+    await new Promise<void>((resolve) => {
+      let resolved = false;
+      channel.subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          this.handlers.onStatus?.(true);
+          await channel.track({ name: this.self.name });
+          if (!resolved) {
+            resolved = true;
+            resolve();
+          }
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          // supabase-js rejoins on its own; we just report it.
+          this.handlers.onStatus?.(false);
+        }
+      });
+    });
+  }
+
+  send(to: string, data: unknown) {
+    const payload: Envelope = { from: this.self.id, to, data };
+    void this.channel?.send({ type: "broadcast", event: "signal", payload });
+  }
+
+  leave() {
+    if (this.channel) {
+      void this.channel.untrack();
+      void this.client.removeChannel(this.channel);
+      this.channel = null;
+    }
+  }
+}
+
+/** Same-browser fallback using BroadcastChannel, with a tiny heartbeat for presence. */
+class LocalSignaling implements Signaling {
+  readonly kind = "local" as const;
+  private bc: BroadcastChannel | null = null;
+  private seen = new Map<string, { name: string; at: number }>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private roomId: string,
+    private self: PeerInfo,
+    private handlers: SignalHandlers,
+  ) {}
+
+  async join() {
+    const bc = new BroadcastChannel(`reelroom:${this.roomId}`);
+    this.bc = bc;
+    bc.onmessage = (ev) => {
+      const m = ev.data as
+        | { t: "here"; id: string; name: string }
+        | { t: "bye"; id: string }
+        | { t: "sig"; from: string; to: string; data: unknown };
+      if (m.t === "here" && m.id !== this.self.id) {
+        const isNew = !this.seen.has(m.id);
+        this.seen.set(m.id, { name: m.name, at: Date.now() });
+        if (isNew) {
+          this.emit();
+          this.ping(); // let the newcomer see us straight away
+        }
+      } else if (m.t === "bye") {
+        if (this.seen.delete(m.id)) this.emit();
+      } else if (m.t === "sig" && m.to === this.self.id) {
+        this.handlers.onMessage(m.from, m.data);
+      }
+    };
+    this.handlers.onStatus?.(true);
+    this.ping();
+    this.timer = setInterval(() => {
+      this.ping();
+      const cutoff = Date.now() - 8000;
+      let changed = false;
+      for (const [id, v] of this.seen) {
+        if (v.at < cutoff) {
+          this.seen.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) this.emit();
+    }, 3000);
+  }
+
+  private ping() {
+    this.bc?.postMessage({ t: "here", id: this.self.id, name: this.self.name });
+  }
+
+  private emit() {
+    this.handlers.onPeers([...this.seen].map(([id, v]) => ({ id, name: v.name })));
+  }
+
+  send(to: string, data: unknown) {
+    this.bc?.postMessage({ t: "sig", from: this.self.id, to, data });
+  }
+
+  leave() {
+    if (this.timer) clearInterval(this.timer);
+    this.bc?.postMessage({ t: "bye", id: this.self.id });
+    this.bc?.close();
+    this.bc = null;
+  }
+}
