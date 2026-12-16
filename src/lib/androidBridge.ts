@@ -13,6 +13,8 @@ type Bridge = {
   stopShare(): void;
   setInRoom(inRoom: boolean): void;
   openSettings(): void;
+  /** Newer app versions only: pushes a new room key after the host removed someone. */
+  updateKey?(json: string): void;
 };
 
 export type AndroidEvent = { type: "started" | "stopped" | "error" | "replaced" | "cancelled" | "status" | "leave"; [k: string]: unknown };
@@ -39,9 +41,17 @@ export type NativeShareConfig = {
   supabaseUrl: string;
   anonKey: string;
   iceServers: RTCIceServer[];
+  /** Secured rooms: the current room key (base64url, 32 bytes) and its epoch. */
+  roomKey: string;
+  epoch: number;
 };
 
 export const android = {
+  /** Old app versions don't have updateKey: they can't join secured rooms. */
+  canSecureShare: () => typeof bridge()?.updateKey === "function",
+  updateKey(k: { epoch: number; key: string; rm?: string[] }) {
+    bridge()?.updateKey?.(JSON.stringify(k));
+  },
   startShare(cfg: NativeShareConfig) {
     bridge()?.startShare(JSON.stringify(cfg));
   },

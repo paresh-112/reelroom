@@ -16,6 +16,10 @@ and each person controls the sound mix (reels volume, each friend's voice, their
   - Peer-to-peer: video goes straight between the 3 of you, no media server in between
   - Low camera bitrate (300 kbps, 120 kbps in data saver), camera fully stops when turned off
   - When a friend switches away from the app, you stop sending them video (sound continues)
+- **Private rooms**: only people with the link can knock, and the host decides who comes in (see Security)
+- **Couple theme** and extras, all peer-to-peer and never stored: hearts and kisses, "thinking of you" nudge, question
+  cards, goodnight timer, chat and reactions, two clocks, memory photo (saved only on your device), and drawing together
+  (doodle on the movie, or a shared doodle board)
 - Installable as a phone app (Add to Home Screen / Install app)
 - Automatic reconnect when the network changes (Wi-Fi ↔ mobile data)
 
@@ -57,6 +61,8 @@ This project must only use free services. **No paid plans, no credit card.**
   hundred signaling messages per call.
 
 Without Supabase keys the app runs in **test mode**: it only connects tabs inside the same browser.
+For testing, add `?as=<name>` to a room link to give a tab its own identity (host key and guest key are stored per name), and
+`?fake=1` for fake camera, mic and screen.
 
 ## Setup
 
@@ -113,15 +119,47 @@ Open <http://localhost:3000>.
 
 On phones, open the link and use **Add to Home Screen** (iPhone) or **Install app** (Android).
 
+## Releasing
+
+How the private source, the free Vercel site and the public APK downloads fit together, and the step-by-step
+release checklist: [docs/RELEASE.md](docs/RELEASE.md).
+
 ## Android app
 
 Phones can't share their screen from a website, so there's a free Android app (APK, no Play Store) that can
 share the phone screen with sound and keeps Listen mode playing with the screen off.
 Friends download it from the site's **/download** page. Full guide: [docs/ANDROID.md](docs/ANDROID.md).
 
-## Privacy note
+## Security
 
-Anyone who knows the room code can join. Use a code that's hard to guess.
+There is no server we control (Supabase Realtime is open to anyone who knows a channel name), so the clients enforce
+the rules with cryptography (WebCrypto, no extra dependencies).
+
+- **The link is the first factor.** A room id looks like `reel-ab12-<16 chars>`. The 16 characters are the fingerprint of the
+  host's public key (ECDSA P-256, kept in this browser's localStorage). Opening the link on the device that owns that key makes
+  you the host automatically, so the host returns daily with the same link. Everyone else is a guest.
+- **Nobody can pretend to be the host**: guests only accept a host whose key hashes to the fingerprint in the room id and who
+  signed their presence.
+- **The host admits people.** A guest "knocks" (signed presence). Until admitted they get no camera/mic start, no names, no
+  tiles and no peer connection. On Admit, the host sends the room key (AES-256-GCM), wrapped for that guest with ECDH + HKDF and
+  signed by the host. Everything after that (offers, ICE, meta) is encrypted and authenticated with the room key; anything that
+  fails to decrypt is dropped. Admit, decline, remove and "room ended" messages are host-signed; everyone else's are ignored.
+- **Remember this person** stores the guest's device key in the host's browser so they are let in without a prompt next time
+  (the host can revoke it). **Remove** (host only) bans that device, rotates the room key (new epoch) and re-wraps it for the
+  remaining people, so the removed person can't read anything sent afterwards. **Lock room**, **End room for everyone** and a
+  maximum of 4 people are host-only too.
+- Names of admitted people are encrypted inside presence. The theme (`?t=couple`) is the only thing in the link besides the room id; keys never are.
+
+Honest limits:
+
+- The host's browser is trusted: anyone with access to it (or its localStorage) can act as the host.
+- Anyone admitted holds the room key and can share it; removing them rotates the key but can't take back what they already saw.
+- The link is a secret: someone who gets it can knock (and appear in the host's list with the name they type), but can't get in unless the host lets them.
+- Not hidden: the host's display name (shown to knocking guests), guests' names while they knock, who is online and when, and the
+  room id itself. After admission, signaling content is encrypted. Media is end-to-end between browsers (WebRTC DTLS-SRTP); STUN/TURN
+  servers see IP addresses as usual.
+- The Android app joins secured rooms: its phone-share participant holds the room key, sends only encrypted signals and is re-keyed when the host removes someone. It needs an app build that has `updateKey` (older builds show "Update the ReelRoom app").
+- Secure rooms need https (or localhost); on plain http the app shows a clear message instead of starting.
 
 ## Project layout
 
@@ -132,5 +170,11 @@ src/app/api/ice/route.ts    Free STUN + optional free Metered TURN credentials
 src/components/Room.tsx     Lobby, call screen, sound panel
 src/lib/call.ts             WebRTC mesh, tracks, audio mixer, reconnects
 src/lib/signaling.ts        Supabase Realtime signaling (+ same-browser test mode)
+src/lib/crypto.ts           WebCrypto helpers: identities, signatures, AES-GCM, key wrapping
+src/lib/secure.ts           Room security: knock, admit, rekey, remove, encrypted signaling
+src/lib/draw.ts             Drawing store (movie doodles + doodle board)
+src/lib/cards.ts            Question decks
+src/components/Extras.tsx   Hearts, nudge, cards, goodnight, chat, memory photo, host panels
+src/components/Draw.tsx     Drawing canvas and tools
 src/lib/media.ts            Capture settings and bitrates
 ```

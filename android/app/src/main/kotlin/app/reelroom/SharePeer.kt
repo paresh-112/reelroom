@@ -41,9 +41,24 @@ data class ShareConfig(
     val supabaseUrl: String,
     val anonKey: String,
     val iceServers: JSONArray,
+    /** Room key (base64url, 32 bytes) and its epoch: every signal is encrypted with it. */
+    val roomKey: String,
+    val epoch: Int,
 ) {
+    /** Never print the key (a data class would put it in logs). */
+    override fun toString() = "ShareConfig(roomId=$roomId, epoch=$epoch)"
+
     companion object {
-        fun fromJson(o: JSONObject) = ShareConfig(
+        /** Throws IllegalArgumentException (readable message) when the page didn't send a usable room key. */
+        fun fromJson(o: JSONObject): ShareConfig {
+            val key = o.optString("roomKey")
+            require(key.isNotEmpty()) { "The page didn't send the room key" }
+            require(B64.decode(key)?.size == RoomKey.KEY_BYTES) { "The room key is not valid" }
+            require(o.optInt("epoch", 0) >= 1) { "The room key epoch is missing" }
+            return parse(o)
+        }
+
+        private fun parse(o: JSONObject) = ShareConfig(
             roomId = o.getString("roomId"),
             name = o.optString("name", "Friend"),
             ownerId = o.optString("ownerId"),
@@ -51,6 +66,8 @@ data class ShareConfig(
             supabaseUrl = o.getString("supabaseUrl"),
             anonKey = o.getString("anonKey"),
             iceServers = o.optJSONArray("iceServers") ?: JSONArray(),
+            roomKey = o.optString("roomKey"),
+            epoch = o.optInt("epoch", 0),
         )
     }
 }
@@ -58,7 +75,9 @@ data class ShareConfig(
 /**
  * Joins the room as an extra, send-only participant ("<name>'s phone") that carries the phone's screen
  * and app sound. It speaks exactly the same protocol as src/lib/call.ts (perfect negotiation, data channel
- * id 0 for meta, envelope {from,to,data}). Everything runs on one thread ([exec]).
+ * id 0 for meta, envelope {from,to,data}) inside a secured room: every signal is AES-GCM encrypted with the room
+ * key ([SecureChannel]) and only participants that prove they hold the key are connected to.
+ * Everything runs on one thread ([exec]).
  */
 class SharePeer(
     private val ctx: Context,
@@ -86,6 +105,17 @@ class SharePeer(
     private var audioTrack: org.webrtc.AudioTrack? = null
     private var realtime: RealtimeClient? = null
     private val peers = HashMap<String, Peer>()
+    private val chan = SecureChannel(cfg.roomId, selfId, cfg.epoch, B64.decode(cfg.roomKey) ?: ByteArray(0))
+    private val health = KeyHealth()
+    private var lastPresence: Map<String, List<JSONObject>> = emptyMap()
+    private var lastMembers: Set<String> = emptySet()
+    private val future = ArrayDeque<Triple<String, JSONObject, Long>>() // sealed for an epoch we don't have yet
+    private val watch = object : Runnable {
+        override fun run() {
+            exec.execute { checkHealth() }
+            if (!stopped) main.postDelayed(this, HEALTH_CHECK_MS)
+        }
+    }
 
     private inner class Peer(val id: String) {
         val polite = selfId < id
@@ -110,16 +140,17 @@ class SharePeer(
             setupMedia()
             realtime = RealtimeClient(
                 cfg.supabaseUrl, cfg.anonKey, "reelroom:${cfg.roomId}", selfId,
-                JSONObject().put("name", "${cfg.name}'s phone").put("screenOnly", true).put("owner", cfg.ownerId),
+                chan.presence("${SecureChannel.clean(cfg.name, "Friend").take(16)}'s phone", cfg.ownerId),
                 exec,
                 object : RealtimeClient.Listener {
-                    override fun onPeers(peers: Map<String, JSONObject>) = updatePeers(peers)
+                    override fun onPeers(peers: Map<String, List<JSONObject>>) = updatePeers(peers)
                     override fun onSignal(from: String, data: JSONObject) = enqueue(from, data)
                     override fun onStatus(online: Boolean) {
                         onEvent("status", JSONObject().put("online", online))
                     }
                 },
             ).also { it.connect() }
+            main.postDelayed(watch, HEALTH_CHECK_MS)
             onEvent("started", JSONObject().put("withVideo", cfg.withVideo))
         } catch (e: Exception) {
             Log.e(TAG, "share failed", e)
@@ -133,6 +164,7 @@ class SharePeer(
     private fun stopNow() {
         if (stopped) return
         stopped = true
+        main.removeCallbacks(watch)
         realtime?.close()
         for (p in peers.values) closePc(p)
         peers.clear()
@@ -146,6 +178,8 @@ class SharePeer(
         factory?.dispose()
         adm?.release()
         egl?.release()
+        chan.wipe()
+        future.clear()
         capturer = null; textureHelper = null; playback = null; projection = null
         videoTrack = null; audioTrack = null; factory = null; adm = null; egl = null
         onEvent("stopped", JSONObject())
@@ -229,10 +263,16 @@ class SharePeer(
 
     // ------------------------------------------------------------------ peers
 
-    private fun updatePeers(list: Map<String, JSONObject>) {
+    private fun updatePeers(list: Map<String, List<JSONObject>>) {
         if (stopped) return
+        lastPresence = list
+        // Only people who prove they hold the room key are participants; everyone else is a stranger.
+        val members = HashMap<String, SecureChannel.Member>()
+        for ((id, metas) in list) chan.classify(id, metas)?.let { members[id] = it }
+        lastMembers = members.keys.toSet()
+        health.observe(lastMembers, list.keys.filter { !chan.isRemoved(it) }.toSet())
         // Talk to real participants only: skip other phones' share peers, and our own owner (it already sees this phone).
-        val wanted = list.filter { (id, p) -> !p.optBoolean("screenOnly") && id != cfg.ownerId }
+        val wanted = members.filter { (id, m) -> !m.screenOnly && id != cfg.ownerId }
         for (id in wanted.keys) if (!peers.containsKey(id)) addPeer(id)
         for (id in peers.keys.toList()) if (id !in wanted) peers.remove(id)?.let { closePc(it) }
     }
@@ -341,7 +381,37 @@ class SharePeer(
 
     // ------------------------------------------------------------------ signaling
 
-    private fun send(p: Peer, data: JSONObject) = realtime?.send(p.id, data)
+    private fun send(p: Peer, data: JSONObject) {
+        if (stopped || !chan.ready) return
+        realtime?.send(p.id, chan.seal(p.id, data))
+    }
+
+    // ------------------------------------------------------------------ room key
+
+    /** The page rotated the room key (host removed someone). `{epoch, key, rm?: [presence keys]}`. Old/bad ones are ignored. */
+    fun updateKey(o: JSONObject) = exec.execute {
+        if (stopped) return@execute
+        val epoch = SecureChannel.intOf(o.opt("epoch")) ?: return@execute
+        val raw = (o.opt("key") as? String)?.let { B64.decode(it) } ?: return@execute
+        val rm = o.optJSONArray("rm")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifEmpty { null } } } ?: emptyList()
+        if (!chan.update(epoch, raw, rm, lastMembers)) return@execute
+        Log.i(TAG, "room key rotated to epoch ${chan.epoch}")
+        // Show the new proof, re-check who is still in, then replay anything that was sealed for the new epoch early.
+        realtime?.track(chan.presence("${SecureChannel.clean(cfg.name, "Friend").take(16)}'s phone", cfg.ownerId))
+        updatePeers(lastPresence)
+        val early = future.toList()
+        future.clear()
+        for ((from, d, _) in early) enqueue(from, d)
+    }
+
+    /** Gives up (with a clear message) if the room moved on to a key we never received. */
+    private fun checkHealth() {
+        if (stopped || !health.failed()) return
+        Log.w(TAG, "room key out of date, stopping the share")
+        onEvent("error", JSONObject().put("message",
+            "Phone sharing stopped: the room's security key changed and this phone didn't get the new one. Tap share to start again."))
+        stopNow()
+    }
 
     private fun sdpJson(d: SessionDescription) =
         JSONObject().put("t", "sdp").put("sdp", JSONObject().put("type", d.type.canonicalForm()).put("sdp", d.description))
@@ -366,8 +436,16 @@ class SharePeer(
 
     private fun enqueue(from: String, data: JSONObject) {
         if (stopped) return
-        val p = peers[from] ?: return // only talk to people we know from presence
-        p.queue.addLast(data)
+        if (chan.isAhead(data)) {
+            // Sealed for a newer epoch: the new key may still be on its way. Keep it a few seconds.
+            val now = System.currentTimeMillis()
+            while (future.isNotEmpty() && now - future.first().third > FUTURE_MS) future.removeFirst()
+            if (future.size < 40) future.addLast(Triple(from, data, now))
+            return
+        }
+        val p = peers[from] ?: return // only talk to verified participants from presence
+        val msg = chan.open(from, data) ?: return // wrong key or tampered: dropped silently
+        p.queue.addLast(msg)
         pump(p)
     }
 
@@ -528,5 +606,7 @@ class SharePeer(
         private const val MAX_SHORT = 720
         private const val VIDEO_BITRATE = 1_500_000
         private const val AUDIO_BITRATE = 96_000
+        private const val HEALTH_CHECK_MS = 5_000L
+        private const val FUTURE_MS = 8_000L
     }
 }

@@ -158,6 +158,12 @@ class MainActivity : ComponentActivity() {
     // ------------------------------------------------------------------ screen sharing
 
     private fun startShare(cfg: JSONObject) {
+        // Check the room key first: no point asking for permissions if the page didn't send a usable one.
+        try { ShareConfig.fromJson(cfg) } catch (e: Exception) {
+            return shareFailed(
+                if (e is IllegalArgumentException) "Phone sharing needs the room key: ${e.message}. Reload the page." else "Couldn't start sharing"
+            )
+        }
         pendingShare = cfg
         if (!granted(Manifest.permission.RECORD_AUDIO)) {
             askPermissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
@@ -205,6 +211,12 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun startShare(json: String) = runOnUiThread {
             if (!pageIsOurs()) return@runOnUiThread
             try { startShare(JSONObject(json)) } catch (e: Exception) { shareFailed("Couldn't start sharing") }
+        }
+
+        /** The host rotated the room key (someone was removed): `{epoch, key, rm?}`. Old or invalid ones are ignored. */
+        @JavascriptInterface fun updateKey(json: String) = runOnUiThread {
+            if (!pageIsOurs()) return@runOnUiThread
+            try { ShareBus.keySink?.invoke(JSONObject(json)) } catch (_: Exception) {}
         }
 
         @JavascriptInterface fun stopShare() = runOnUiThread {

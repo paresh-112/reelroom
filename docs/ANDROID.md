@@ -29,7 +29,19 @@ No Play Store needed. You download it from the ReelRoom website.
 - **Notifications: Allow.** While you're in a room, a notification shows **Stop sharing** and **Leave**.
 - Join a room and allow the **camera** and **microphone**.
 
-## 3. Share your phone screen
+## 3. Join a room
+
+1. Open the **link** your friend (the host) sent you. It opens in the app.
+2. Type your name and tap **Ask to join**. You wait on a screen until the host lets you in: your camera and
+   microphone start only after that.
+3. When the host taps **Admit**, you're in. If the host used **Remember this person**, you'll be let in
+   automatically next time.
+
+The host is the person who started the room (marked 👑). Only the host can let people in or remove them.
+
+![Waiting for the host](android/21-waiting-for-host.png) ![Removed by the host](android/26-removed-by-host.png)
+
+## 4. Share your phone screen
 
 1. In a room, tap the **share** button (screen with an arrow).
 2. Android asks what to share:
@@ -48,7 +60,7 @@ Tips:
 
 ![Sharing](android/12-sharing.png) ![What friends see](android/13-viewer-sees-phone.png)
 
-## 4. Listen together with the screen off
+## 5. Listen together with the screen off
 
 When a friend shares **audio only** (podcast, music), the app switches to **Listen mode** by itself:
 video is off to save battery and data, and the sound keeps playing when you lock your phone.
@@ -56,7 +68,7 @@ Use **Pause** in the app to mute it for yourself.
 
 ![Listen mode](android/15-listen-mode.png)
 
-## 5. Updates
+## 6. Updates
 
 When a new version is out, the app shows **Update available**. Tap **Update**, then **Update** again in
 Android's window (and **More details → Install without scanning** if Play Protect asks).

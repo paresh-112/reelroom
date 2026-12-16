@@ -1,47 +1,162 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Call, type CallView, type PeerView } from "@/lib/call";
 import { canShareScreen } from "@/lib/media";
 import { isAndroidApp } from "@/lib/androidBridge";
+import { hasCrypto, loadIdentity, lsGet, lsSet, parseRoomId, type Identity } from "@/lib/crypto";
+import { loadHostRec, saveHostRec } from "@/lib/secure";
+import { COLORS, DrawStore } from "@/lib/draw";
 import { Video } from "./Video";
 import { Icon } from "./Icon";
+import { DrawBar, DrawCanvas, saveBoardPng, type Pen } from "./Draw";
+import {
+  CardsPanel,
+  ChatPanel,
+  ConfirmButton,
+  FloatingHearts,
+  FxLayer,
+  GoodnightOverlay,
+  GoodnightPanel,
+  KnockBanner,
+  PeoplePanel,
+  PhotoPanel,
+  Toasts,
+  thereTime,
+  useCards,
+  useChat,
+  useFx,
+  useGoodnight,
+  useNow,
+  useNudge,
+  useToasts,
+} from "./Extras";
+
+export type Theme = "couple" | "friends";
+type Boot = { kind: "insecure" } | { kind: "ready"; role: "host" | "guest"; ident: Identity; theme: Theme };
+type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo";
+
+const themeClass = (t: Theme) => (t === "couple" ? "theme-couple" : "");
 
 export function Room({ roomId }: { roomId: string }) {
+  const [boot, setBoot] = useState<Boot | null>(null);
   const [call, setCall] = useState<Call | null>(null);
-  if (!call) return <Lobby roomId={roomId} onJoin={setCall} />;
-  return <InCall call={call} roomId={roomId} />;
+  const callRef = useRef<Call | null>(null);
+  callRef.current = call;
+
+  // Who am I here? The host key of this device either matches the fingerprint in the room id (host) or not (guest).
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      if (!hasCrypto()) return live && setBoot({ kind: "insecure" });
+      const fp = parseRoomId(roomId)?.fp;
+      const hostId = await loadIdentity("hostkey", false);
+      const isHost = !!hostId && hostId.fp === fp;
+      const ident = isHost ? hostId! : (await loadIdentity("guestkey", true))!;
+      const t = new URLSearchParams(window.location.search).get("t");
+      let theme: Theme = t === "couple" ? "couple" : t === "friends" ? "friends" : "friends";
+      if (isHost) {
+        const rec = loadHostRec(roomId);
+        if (t === "couple" || t === "friends") saveHostRec(roomId, { ...rec, theme: t });
+        else if (rec.theme === "couple") theme = "couple";
+      }
+      if (live) setBoot({ kind: "ready", role: isHost ? "host" : "guest", ident, theme });
+    })().catch(() => live && setBoot({ kind: "insecure" }));
+    return () => {
+      live = false;
+    };
+  }, [roomId]);
+
+  // Leave when this screen goes away. Deferred so React's dev-mode double mount doesn't hang up the call.
+  const pendingLeave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (pendingLeave.current) clearTimeout(pendingLeave.current);
+    return () => {
+      pendingLeave.current = setTimeout(() => callRef.current?.leave(), 0);
+    };
+  }, []);
+
+  if (!boot)
+    return (
+      <main className="center">
+        <p className="hint">Opening the room…</p>
+      </main>
+    );
+  if (boot.kind === "insecure")
+    return (
+      <main className="center">
+        <div className="card" role="alert">
+          <h1>Open the secure (https) link</h1>
+          <p className="lead">
+            Private rooms need a secure page (https://, or localhost) so the room can be locked with encryption. This page was opened
+            over plain http, so it can&apos;t start.
+          </p>
+          <a className="primary big" href="/">
+            Back to ReelRoom
+          </a>
+        </div>
+      </main>
+    );
+  if (!call) return <Lobby roomId={roomId} role={boot.role} ident={boot.ident} theme={boot.theme} onStart={setCall} />;
+  return <Gate call={call} roomId={roomId} theme={boot.theme} />;
 }
 
 // ---------------------------------------------------------------- lobby
 
-function Lobby({ roomId, onJoin }: { roomId: string; onJoin: (c: Call) => void }) {
+function Lobby({
+  roomId,
+  role,
+  ident,
+  theme,
+  onStart,
+}: {
+  roomId: string;
+  role: "host" | "guest";
+  ident: Identity;
+  theme: Theme;
+  onStart: (c: Call) => void;
+}) {
   const [name, setName] = useState("");
   const [cam, setCam] = useState(true);
   const [mic, setMic] = useState(true);
   const [busy, setBusy] = useState(false);
+  const couple = theme === "couple";
+  const slug = parseRoomId(roomId)?.slug ?? roomId;
 
   useEffect(() => {
-    setName(localStorage.getItem("reelroom:name") ?? "");
+    setName(lsGet("name") ?? "");
   }, []);
 
-  async function join(e: React.FormEvent) {
+  async function go(e: React.FormEvent) {
     e.preventDefault();
-    const n = name.trim().slice(0, 24) || "Friend";
-    localStorage.setItem("reelroom:name", n);
+    const n = name.trim().slice(0, 24) || (role === "host" ? "Host" : "Friend");
+    lsSet("name", n);
     setBusy(true);
-    const c = new Call(roomId, n);
-    await c.join({ cam, mic });
-    onJoin(c);
+    const c = new Call(roomId, n, role, ident);
+    try {
+      if (role === "guest") {
+        onStart(c); // show the waiting screen straight away; camera and mic start only after the host admits us
+        await c.join({ cam, mic });
+      } else {
+        await c.join({ cam, mic });
+        onStart(c);
+      }
+    } catch (err) {
+      console.warn("join failed", err);
+      c.leave();
+      setBusy(false);
+    }
   }
 
   return (
-    <main className="center">
-      <form className="card" onSubmit={join}>
+    <main className={`center ${themeClass(theme)}`}>
+      <form className="card" onSubmit={go}>
+        {couple && <div className="lobby-heart" aria-hidden="true">💞</div>}
         <h1>
-          Room <span className="code">{roomId}</span>
+          {role === "host" ? "👑 Your room" : couple ? "Someone special is waiting 💗" : "Join the room"} <span className="code">{slug}</span>
         </h1>
+        {role === "guest" && <p className="lead">The host has to let you in. Your camera and mic only start once you&apos;re admitted.</p>}
         <label className="field">
           Your name
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Name" autoFocus />
@@ -55,7 +170,7 @@ function Lobby({ roomId, onJoin }: { roomId: string; onJoin: (c: Call) => void }
           </button>
         </div>
         <button className="primary" disabled={busy}>
-          {busy ? "Joining…" : "Join"}
+          {busy ? "One moment…" : role === "host" ? "Open the room" : "Ask to join"}
         </button>
         <p className="hint">Use headphones while watching so your mic doesn’t pick up the reels sound.</p>
       </form>
@@ -63,12 +178,73 @@ function Lobby({ roomId, onJoin }: { roomId: string; onJoin: (c: Call) => void }
   );
 }
 
-// ---------------------------------------------------------------- call
+// ---------------------------------------------------------------- waiting / ended screens
 
-function InCall({ call, roomId }: { call: Call; roomId: string }) {
+const DENIED: Record<string, string> = {
+  declined: "The host didn’t let you in this time.",
+  locked: "The room is locked right now. Ask the host to unlock it.",
+  full: "The room is full (4 people at most).",
+  removed: "The host removed you from this room.",
+};
+
+function Gate({ call, roomId, theme }: { call: Call; roomId: string; theme: Theme }) {
   const v = useSyncExternalStore(call.subscribe, call.getView, call.getView);
   const router = useRouter();
-  const [panel, setPanel] = useState(false);
+  const home = () => {
+    call.leave();
+    router.push(`/${window.location.search.replace(/[?&]t=[^&]*/, "").replace(/^&/, "?")}`);
+  };
+  if (v.phase === "in") return <InCall call={call} roomId={roomId} theme={theme} />;
+  if (v.phase === "left") return null;
+  const couple = theme === "couple";
+  const s = v.secure;
+  const me = call.displayName;
+  let title: string;
+  let body: string;
+  let end = true;
+  if (v.phase === "denied") {
+    title = "Not this time";
+    body = DENIED[s?.reason || "declined"];
+  } else if (v.phase === "kicked") {
+    title = "The host removed you";
+    body = "You can't rejoin unless the host allows it again.";
+  } else if (v.phase === "ended") {
+    title = "The host ended the room";
+    body = "Thanks for stopping by.";
+  } else {
+    end = false;
+    const host = s?.hostName || "the host";
+    title = s?.phase === "admitted" ? "You're in! 🎉" : couple ? `${me} ❤️ ${s?.hostName || "…"}` : "Waiting for the host";
+    body =
+      s?.phase === "admitted"
+        ? "Getting your camera and mic ready…"
+        : !s || v.phase === "connecting"
+        ? "Connecting…"
+        : s.hostPresent
+        ? `Waiting for ${host} to let you in…`
+        : "The host hasn't opened the room yet. Keep this open; you'll knock automatically when they arrive.";
+  }
+  return (
+    <main className={`center ${themeClass(theme)}`}>
+      <div className="card waiting" role="status">
+        {couple && <div className={`lobby-heart ${end ? "" : "beat"}`} aria-hidden="true">💞</div>}
+        <h1>{title}</h1>
+        <p className="lead">{body}</p>
+        {!end && <div className="dots" aria-hidden="true"><span /><span /><span /></div>}
+        <button className={end ? "primary" : "secondary"} onClick={home}>
+          {end ? "Back to home" : "Cancel"}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+// ---------------------------------------------------------------- call
+
+function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Theme }) {
+  const v = useSyncExternalStore(call.subscribe, call.getView, call.getView);
+  const router = useRouter();
+  const [panel, setPanel] = useState<Panel>(null);
   const [copied, setCopied] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const webShare = useMemo(() => canShareScreen(), []);
@@ -77,33 +253,31 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
   const shareSupported = webShare || appShare;
   const isSharing = v.sharing || v.nativeSharing;
   const startShare = (audioOnly: boolean) => (appShare ? call.startNativeShare(!audioOnly) : call.startShare(audioOnly));
-  const stopShare = () => (v.nativeSharing ? call.stopNativeShare() : call.stopShare());
+  const stopShare = useCallback(() => (v.nativeSharing ? call.stopNativeShare() : call.stopShare()), [call, v.nativeSharing]);
   // Real people only: the app's screen-share participant shows on the stage, not as a face.
   const people = v.peers.filter((p) => !p.screenOnly);
+  const isHost = v.role === "host";
+  const couple = theme === "couple";
+  const slug = parseRoomId(roomId)?.slug ?? roomId;
   const left = useRef(false);
-
-  // Leave when this screen goes away. Deferred so React's dev-mode double mount doesn't hang up the call.
-  const pendingLeave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => {
-    if (pendingLeave.current) clearTimeout(pendingLeave.current);
-    return () => {
-      pendingLeave.current = setTimeout(() => {
-        if (!left.current) call.leave();
-      }, 0);
-    };
-  }, [call]);
+  const toasts = useToasts();
+  const now = useNow(30_000);
+  const test = useMemo(() => new URLSearchParams(window.location.search).get("fake") === "1", []);
 
   function leave() {
     left.current = true;
     call.leave();
     router.push(`/${window.location.search}`);
   }
+  async function endRoom() {
+    left.current = true;
+    await call.endRoom();
+    router.push(`/${window.location.search}`);
+  }
 
   async function invite() {
-    // Room link without the test flag.
-    const u = new URL(window.location.href);
-    u.searchParams.delete("fake");
-    const url = u.toString();
+    // Only the theme goes in the link; keys never do.
+    const url = `${window.location.origin}/room/${roomId}?t=${theme}`;
     // Phones: the share sheet (WhatsApp etc.). Laptops: just copy the link.
     if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
       await navigator.share({ title: "Watch reels with me", url }).catch(() => {});
@@ -135,6 +309,64 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
   const movie = !!sharer && !listening;
   const pageVisible = usePageVisible();
 
+  // ---- the small features ----
+  const fx = useFx(call, !v.listenMode);
+  const nudge = useNudge(call, toasts.push);
+  const openCards = useCallback(() => setPanel((p) => (p === "cards" ? p : "cards")), []);
+  const cards = useCards(call, openCards);
+  const chat = useChat(call, panel === "chat");
+  const gn = useGoodnight(call, v, toasts.push, stopShare);
+  const [store, setStore] = useState<DrawStore | null>(null);
+  useEffect(() => {
+    const s = new DrawStore(call);
+    setStore(s);
+    return () => s.dispose();
+  }, [call]);
+  const rank = [v.selfId, ...people.map((p) => p.id)].sort().indexOf(v.selfId);
+  const touched = useRef(false);
+  const [pen, setPenState] = useState<Pen>({ color: COLORS[0], width: 1, eraser: false });
+  const setPen = (p: Pen) => {
+    touched.current = true;
+    setPenState(p);
+  };
+  useEffect(() => {
+    if (!touched.current) setPenState((p) => ({ ...p, color: COLORS[rank % 6] }));
+  }, [rank]);
+  const [drawOn, setDrawOn] = useState(false);
+  useEffect(() => {
+    if (!movie) setDrawOn(false);
+  }, [movie]);
+  const boardAllowed = useRef(true);
+  boardAllowed.current = !movie && !listening;
+  useEffect(() => {
+    if (store) store.onRemoteBoard = () => boardAllowed.current && setPanel((p) => (p === null ? "board" : p));
+  }, [store]);
+  // A partner arrives: heartbeat + "is here" for 3 seconds (couple theme).
+  const seen = useRef(new Set<string>());
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    for (const p of people)
+      if (!seen.current.has(p.id) && p.connection === "connected") {
+        seen.current.add(p.id);
+        if (couple) {
+          setHere(p.name);
+          setTimeout(() => setHere(null), 3000);
+        }
+      }
+  }, [people, couple]);
+  const lastTap = useRef({ t: 0, x: 0, y: 0 });
+  const stageTap = (e: React.PointerEvent) => {
+    if (drawOn) return;
+    const t = performance.now();
+    const l = lastTap.current;
+    if (t - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40) {
+      lastTap.current.t = 0;
+      fx.send("💗");
+    } else lastTap.current = { t, x: e.clientX, y: e.clientY };
+  };
+  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const pendingCount = isHost ? (v.secure?.pending.length ?? 0) : 0;
+
   // ---- movie mode: controls hide after 3s without a touch or mouse move ----
   const rootRef = useRef<HTMLElement>(null);
   const [chrome, setChrome] = useState(true);
@@ -142,7 +374,7 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
   const poke = () => {
     setChrome(true);
     if (idle.current) clearTimeout(idle.current);
-    if (movie && !panel) idle.current = setTimeout(() => setChrome(false), 3000);
+    if (movie && panel === null && !drawOn) idle.current = setTimeout(() => setChrome(false), 3000);
   };
   useEffect(() => {
     poke();
@@ -150,7 +382,7 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
       if (idle.current) clearTimeout(idle.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movie, panel]);
+  }, [movie, panel, drawOn]);
 
   const [showMe, setShowMe] = useStored<boolean>("showMe", true);
   const faces = useFaceLayout();
@@ -176,21 +408,32 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
     }
   }
 
-  const myInitial = (typeof localStorage !== "undefined" ? (localStorage.getItem("reelroom:name") ?? "Y") : "Y").slice(0, 1);
+  const myName = call.displayName;
+  const myInitial = myName.slice(0, 1);
+  const theirsCam = people.filter((p) => p.camOn && p.camStream).map((p) => ({ name: p.name, stream: p.camStream }));
+  const showHearts = couple && !v.listenMode;
 
   return (
     <main
       ref={rootRef}
-      className={`call ${movie ? "movie" : ""} ${movie && !chrome ? "chrome-hidden" : ""}`}
+      className={`call ${themeClass(theme)} ${movie ? "movie" : ""} ${movie && !chrome ? "chrome-hidden" : ""} ${pageVisible ? "" : "hidden-page"}`}
       onPointerMove={movie ? poke : undefined}
       onPointerDown={movie ? poke : undefined}
       onKeyDown={movie ? poke : undefined}
     >
+      {showHearts && !movie && <FloatingHearts paused={!pageVisible} />}
       <header className="topbar">
         <span className={`dot ${v.online ? "ok" : ""}`} title={v.online ? "Online" : "Reconnecting"} />
-        <span className="code">{roomId}</span>
+        <span className="code" title={roomId}>
+          {slug}
+        </span>
+        {isHost && <span className="badge host">👑 Host</span>}
         {movie && <span className="badge">{sharer!.name === "You" ? "You are sharing" : `${sharer!.name} is sharing`}</span>}
         {v.signaling === "local" && <span className="badge warn">Test mode: same browser only</span>}
+        <button className="ghost people-btn" onClick={() => toggle("people")} aria-label="People">
+          👥 {people.length + 1}
+          {pendingCount > 0 && <span className="count-badge">{pendingCount}</span>}
+        </button>
         <button className="ghost" onClick={invite}>
           <Icon name="link" size={18} /> {copied ? "Copied" : "Invite"}
         </button>
@@ -218,6 +461,8 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
           </button>
         )}
       </div>
+
+      {isHost && <KnockBanner call={call} v={v} />}
 
       {listening && (
         <section className={`listen-card ${pageVisible && !v.listenPaused ? "" : "paused"}`}>
@@ -258,16 +503,33 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
 
       {movie ? (
         <>
-          <section className="stage">
+          <section className="stage" onPointerUp={stageTap}>
             <Video stream={sharer!.stream} fit="contain" className="stage-video" />
           </section>
+          {store && <DrawCanvas store={store} layer="m" active={drawOn} pen={pen} className="draw-overlay" />}
           <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} />
+          {drawOn && store && (
+            <div className="draw-dock">
+              <DrawBar
+                pen={pen}
+                setPen={setPen}
+                onUndo={() => store.undo("m")}
+                onClear={() => store.clear("m")}
+                clearLabel="Clear my doodles"
+                extra={
+                  <button className="tool on" onClick={() => setDrawOn(false)}>
+                    Done
+                  </button>
+                }
+              />
+            </div>
+          )}
         </>
       ) : (
         <section className={`tiles n${people.length + 1}`}>
           <Tile
             self
-            name="You"
+            name={isHost ? "You 👑" : "You"}
             initial={myInitial}
             camOn={v.camOn && !v.listenMode}
             micOn={v.micOn}
@@ -275,7 +537,12 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
             mirror={v.facing === "user"}
           />
           {people.map((p) => (
-            <PeerTile key={p.id} p={v.listenMode ? { ...p, camOn: false } : p} />
+            <PeerTile
+              key={p.id}
+              p={v.listenMode ? { ...p, camOn: false } : p}
+              clock={thereTime(p.tz, now)}
+              onRemove={isHost && !p.host ? () => void call.kick(p.id) : undefined}
+            />
           ))}
           {people.length === 0 && (
             <div className="empty">
@@ -288,15 +555,100 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
         </section>
       )}
 
-      {panel && (
+      {panel === "mixer" && (
         <Mixer
           call={call}
           v={v}
           showMe={showMe}
           setShowMe={setShowMe}
           resetLayout={faces.reset}
-          onClose={() => setPanel(false)}
+          onClose={() => setPanel(null)}
         />
+      )}
+      {panel === "more" && (
+        <MoreMenu
+          v={v}
+          movie={movie}
+          listening={listening}
+          shareSupported={shareSupported}
+          isSharing={isSharing}
+          fullscreen={fullscreen}
+          unread={chat.unread}
+          drawOn={drawOn}
+          go={(p) => setPanel(p)}
+          onFx={fx.send}
+          onNudge={() => {
+            nudge();
+            setPanel(null);
+          }}
+          onDraw={() => {
+            setDrawOn((d) => !d);
+            setPanel(null);
+          }}
+          onListen={() => {
+            void call.setListen(!v.listenMode);
+            setPanel(null);
+          }}
+          onAudioShare={() => {
+            startShare(true);
+            setPanel(null);
+          }}
+          onFlip={() => {
+            void call.flipCamera();
+            setPanel(null);
+          }}
+          onFullscreen={() => {
+            void toggleFullscreen();
+            setPanel(null);
+          }}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel === "people" && (
+        <PeoplePanel
+          call={call}
+          v={v}
+          people={people}
+          isHost={isHost}
+          now={now}
+          onInvite={invite}
+          onEnd={() => void endRoom()}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel === "cards" && <CardsPanel card={cards.card} show={cards.show} onClose={() => setPanel(null)} />}
+      {panel === "chat" && <ChatPanel msgs={chat.msgs} send={chat.send} onClose={() => setPanel(null)} />}
+      {panel === "goodnight" && (
+        <GoodnightPanel active={gn.endAt !== null} remain={gn.remain} start={gn.start} onClose={() => setPanel(null)} test={test} />
+      )}
+      {panel === "photo" && (
+        <PhotoPanel mine={{ name: myName, stream: v.camOn ? v.localCam : null }} theirs={theirsCam} onClose={() => setPanel(null)} />
+      )}
+      {panel === "board" && store && !listening && (
+        <aside className="sheet board" aria-label="Doodle board">
+          <div className="sheet-head">
+            <strong>🎨 Doodle board</strong>
+            <button className="ghost" onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+          <div className="board-wrap">
+            <DrawCanvas store={store} layer="b" active pen={pen} className="board-canvas" />
+          </div>
+          <DrawBar
+            pen={pen}
+            setPen={setPen}
+            onUndo={() => store.undo("b")}
+            onClear={() => store.clear("b", true)}
+            clearLabel="Clear the whole board"
+            confirmClear
+            extra={
+              <button className="tool" onClick={() => saveBoardPng(store)} aria-label="Save as PNG">
+                💾 PNG
+              </button>
+            }
+          />
+        </aside>
       )}
 
       <nav className="controls">
@@ -316,11 +668,6 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
         >
           <Icon name={v.camOn || v.camWaiting ? "cam" : "camOff"} />
         </button>
-        {v.camOn && (
-          <button className="round mobile-only" onClick={() => call.flipCamera()} aria-label="Flip camera">
-            <Icon name="flip" />
-          </button>
-        )}
         {shareSupported && (
           <button
             className={`round ${isSharing ? "active" : ""}`}
@@ -331,38 +678,101 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
             <Icon name={isSharing ? "stop" : "screen"} />
           </button>
         )}
-        {shareSupported && !isSharing && (
-          <button
-            className="round"
-            onClick={() => startShare(true)}
-            aria-label="Share audio only"
-            title="Share audio only (podcast, music)"
-          >
-            <Icon name="headphones" />
-            <span className="mini-badge">♪</span>
-          </button>
-        )}
-        <button
-          className={`round ${v.listenMode ? "active" : ""}`}
-          onClick={() => call.setListen(!v.listenMode)}
-          aria-label={v.listenMode ? "Leave listen mode" : "Listen mode (screen off)"}
-          title={v.listenMode ? "Leave listen mode" : "Listen mode: audio only, works with the screen off"}
-        >
-          <Icon name="headphones" />
-        </button>
         {movie && (
-          <button className="round" onClick={toggleFullscreen} aria-label={fullscreen ? "Exit full screen" : "Full screen"}>
-            <Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} />
+          <button
+            className={`round ${drawOn ? "active" : ""}`}
+            onClick={() => setDrawOn((d) => !d)}
+            aria-label="Draw on the movie"
+            aria-pressed={drawOn}
+            title="Draw on the movie"
+          >
+            ✏️
           </button>
         )}
-        <button className={`round ${panel ? "active" : ""}`} onClick={() => setPanel(!panel)} aria-label="Sound settings">
-          <Icon name="sliders" />
+        {!v.listenMode && (
+          <button className="round" onClick={() => fx.send("💗")} aria-label="Send hearts" title="Send hearts">
+            💗
+          </button>
+        )}
+        <button className={`round ${panel === "more" ? "active" : ""}`} onClick={() => toggle("more")} aria-label="More" title="More">
+          ⋯{chat.unread > 0 && <span className="count-badge">{chat.unread}</span>}
         </button>
         <button className="round leave" onClick={leave} aria-label="Leave">
           <Icon name="leave" />
         </button>
       </nav>
+
+      <Toasts list={toasts.list} />
+      {!v.listenMode && <FxLayer items={fx.items} />}
+      {here && (
+        <div className="here" role="status">
+          <span className="here-heart">💗</span>
+          <span>💗 {here} is here</span>
+        </div>
+      )}
+      <GoodnightOverlay remain={gn.remain} onWake={gn.wake} />
     </main>
+  );
+}
+
+function MoreMenu(p: {
+  v: CallView;
+  movie: boolean;
+  listening: boolean;
+  shareSupported: boolean;
+  isSharing: boolean;
+  fullscreen: boolean;
+  unread: number;
+  drawOn: boolean;
+  go: (p: Panel) => void;
+  onFx: (e: string) => void;
+  onNudge: () => void;
+  onDraw: () => void;
+  onListen: () => void;
+  onAudioShare: () => void;
+  onFlip: () => void;
+  onFullscreen: () => void;
+  onClose: () => void;
+}) {
+  const { v } = p;
+  const visual = !v.listenMode;
+  const item = (icon: string, label: string, fn: () => void, extra?: React.ReactNode, on = false) => (
+    <button key={label} className={`more-item ${on ? "on" : ""}`} onClick={fn} aria-label={label}>
+      <span className="more-icon">{icon}</span>
+      <span>{label}</span>
+      {extra}
+    </button>
+  );
+  return (
+    <aside className="sheet more" aria-label="More">
+      <div className="sheet-head">
+        <strong>More</strong>
+        <button className="ghost" onClick={p.onClose}>
+          Done
+        </button>
+      </div>
+      <div className="react-row" role="group" aria-label="Reactions">
+        {["💗", "💋", "🤗", "😂", "😍", "😮", "🔥", "👏"].map((e) => (
+          <button key={e} className="react" onClick={() => p.onFx(e)} aria-label={`Send ${e}`}>
+            {e}
+          </button>
+        ))}
+      </div>
+      <div className="more-grid">
+        {item("💗", "Thinking of you", p.onNudge)}
+        {item("🃏", "Cards", () => p.go("cards"))}
+        {item("💬", "Chat", () => p.go("chat"), p.unread > 0 && <span className="count-badge">{p.unread}</span>)}
+        {item("🌙", "Goodnight timer", () => p.go("goodnight"))}
+        {visual && item("📸", "Memory photo", () => p.go("photo"))}
+        {visual && !p.listening && item("🎨", "Doodle board", () => p.go("board"))}
+        {p.movie && item("✏️", "Draw on the movie", p.onDraw, null, p.drawOn)}
+        {item("🎧", v.listenMode ? "Leave listen mode" : "Listen mode", p.onListen, null, v.listenMode)}
+        {p.shareSupported && !p.isSharing && item("🎵", "Share audio only", p.onAudioShare)}
+        {v.camOn && item("🔄", "Flip camera", p.onFlip)}
+        {p.movie && item(p.fullscreen ? "🗗" : "⛶", p.fullscreen ? "Exit full screen" : "Full screen", p.onFullscreen)}
+        {item("🎚️", "Sound settings", () => p.go("mixer"))}
+      </div>
+    </aside>
   );
 }
 
@@ -714,7 +1124,7 @@ function FaceBubble({
   );
 }
 
-function PeerTile({ p }: { p: PeerView }) {
+function PeerTile({ p, clock, onRemove }: { p: PeerView; clock?: string | null; onRemove?: () => void }) {
   const status =
     p.connection !== "connected"
       ? p.connection === "failed"
@@ -724,7 +1134,17 @@ function PeerTile({ p }: { p: PeerView }) {
         ? `${p.name} is on another call`
         : null;
   return (
-    <Tile name={p.name} camOn={p.camOn} micOn={p.micOn} stream={p.camStream} speaking={p.speaking} status={status} />
+    <Tile
+      name={p.host ? `${p.name} 👑` : p.name}
+      camOn={p.camOn}
+      micOn={p.micOn}
+      stream={p.camStream}
+      speaking={p.speaking}
+      status={status}
+      clock={clock}
+      onRemove={onRemove}
+      removeName={p.name}
+    />
   );
 }
 
@@ -738,9 +1158,18 @@ function Tile(props: {
   status?: string | null;
   self?: boolean;
   initial?: string;
+  clock?: string | null;
+  onRemove?: () => void;
+  removeName?: string;
 }) {
   return (
     <div className={`tile ${props.speaking ? "speaking" : ""}`}>
+      {props.onRemove && (
+        <span className="tile-remove">
+          <ConfirmButton label="Remove" ask={`Remove ${props.removeName}?`} onYes={props.onRemove} className="tool round-x" />
+        </span>
+      )}
+      {props.clock && <span className="clock">{props.clock}</span>}
       {props.camOn && props.stream ? (
         <Video stream={props.stream} mirror={props.mirror} />
       ) : (
@@ -772,7 +1201,7 @@ function Mixer({
   onClose: () => void;
 }) {
   return (
-    <aside className="mixer">
+    <aside className="sheet mixer">
       <div className="mixer-head">
         <strong>Sound</strong>
         <button className="ghost" onClick={onClose}>

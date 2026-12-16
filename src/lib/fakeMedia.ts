@@ -58,7 +58,8 @@ export function installFakeMedia() {
     canvas.width = w;
     canvas.height = h;
     const g = canvas.getContext("2d")!;
-    const name = localStorage.getItem("reelroom:name") ?? "Test";
+    const as = new URLSearchParams(window.location.search).get("as");
+    const name = localStorage.getItem(`reelroom:name${as ? `:${as.toLowerCase()}` : ""}`) ?? "Test";
     let frame = 0;
     const timer = setInterval(() => {
       frame++;
