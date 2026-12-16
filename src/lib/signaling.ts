@@ -114,11 +114,12 @@ class SupabaseSignaling implements Signaling {
   /**
    * Free Supabase projects pause after a week without database activity, and Realtime alone may not
    * count. One tiny write per join keeps the project awake. Needs the table from README (optional).
+   * It never stores the room id: the room link is a secret, and this table is readable with the public key.
    */
   private heartbeat() {
     void this.client
       .from("reelroom_heartbeat")
-      .upsert({ room: this.roomId, seen_at: new Date().toISOString() })
+      .upsert({ room: "ping", seen_at: new Date().toISOString() })
       .then(() => {}, () => {});
   }
 

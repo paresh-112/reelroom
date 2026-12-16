@@ -82,7 +82,8 @@ and come back. The update continues by itself.
 | Problem | Fix |
 | --- | --- |
 | Friends see my screen but hear no sound | Some apps block their sound from being shared. Try another app, or share from a laptop instead. |
-| "Couldn't open …" when the app starts | No internet, or the website address changed. Tap **Open** in the box and check the address. |
+| "ReelRoom isn't ready yet" | The website hasn't been published yet, or you're offline. Tap **Try again** in a moment. |
+| "Couldn't open …" when the app starts | The website address changed or is down. Open the app again once you're online; it picks up the new address by itself. |
 | Sound stops when the screen is locked | Turn off **Battery saver**, and in Settings → Apps → ReelRoom → Battery choose **Unrestricted**. |
 | The update won't install | Make sure **Allow from this source** is on for ReelRoom (Settings → Apps → Special app access → Install unknown apps). |
 
@@ -90,8 +91,10 @@ and come back. The update continues by itself.
 
 - Code: `android/` (Kotlin). The website runs inside the app; phone screen sharing is native WebRTC
   (`SharePeer.kt`) that joins the room as an extra participant "<name>'s phone".
-- Build a release: `scripts/build-apk.sh <versionName> <versionCode> <siteUrl>` → `dist/reelroom.apk`,
-  `dist/reelroom.apk.sha256`, `dist/version.json`. Raise `versionCode` every release.
+- Build a release: `scripts/build-apk.sh <versionName> <versionCode> ""` → `dist/reelroom.apk`,
+  `dist/reelroom.apk.sha256`, `dist/version.json`. Raise `versionCode` every release. The website address is
+  not built in: the app reads it from `site.json` in `reelroom-releases` (see docs/RELEASE.md). For local testing
+  pass a fallback address as the third argument and/or `SITE_CONFIG_URL=http://localhost:8788/site.json`.
 - **Signing key:** `~/.reelroom/reelroom-release.jks` and `~/.reelroom/keystore.properties`. **Back them up**
   (e.g. a password manager or a private drive). Without them you can never ship an update: Android only
   installs updates signed with the same key. Never commit them.
