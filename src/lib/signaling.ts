@@ -80,6 +80,7 @@ class SupabaseSignaling implements Signaling {
         if (status === "SUBSCRIBED") {
           this.handlers.onStatus?.(true);
           await channel.track({ name: this.self.name });
+          this.heartbeat();
           if (!resolved) {
             resolved = true;
             resolve();
@@ -90,6 +91,17 @@ class SupabaseSignaling implements Signaling {
         }
       });
     });
+  }
+
+  /**
+   * Free Supabase projects pause after a week without database activity, and Realtime alone may not
+   * count. One tiny write per join keeps the project awake. Needs the table from README (optional).
+   */
+  private heartbeat() {
+    void this.client
+      .from("reelroom_heartbeat")
+      .upsert({ room: this.roomId, seen_at: new Date().toISOString() })
+      .then(() => {}, () => {});
   }
 
   send(to: string, data: unknown) {

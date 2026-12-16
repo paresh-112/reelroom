@@ -649,7 +649,10 @@ export class Call {
           if (local?.candidateType === "relay") relayed = true;
         }
       });
-      p.relayed = relayed;
+      if (p.relayed !== relayed) {
+        p.relayed = relayed;
+        this.applyEncodings(p); // relayed: use data-saver bitrates so the free relay quota lasts
+      }
       this.emit();
     } catch {}
   }
@@ -764,7 +767,8 @@ export class Call {
   }
 
   private applyEncodings(p: Peer) {
-    const preset = PRESETS[this.view.quality];
+    // Through the free backup relay, always send at data-saver quality to stay inside its monthly quota.
+    const preset = PRESETS[p.relayed ? "saver" : this.view.quality];
     const limits: Record<Role, { maxBitrate: number; maxFramerate?: number }> = {
       mic: { maxBitrate: AUDIO_BITRATE.mic },
       screenAudio: { maxBitrate: AUDIO_BITRATE.screen },
