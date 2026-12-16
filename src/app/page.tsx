@@ -18,7 +18,7 @@ export default function Home() {
       <div className="card">
         <h1>ReelRoom</h1>
         <p className="lead">Watch reels together with your friends: faces on, sound mixed the way you like.</p>
-        <button className="primary" onClick={() => router.push(`/room/${newRoomId()}`)}>
+        <button className="primary" onClick={() => router.push(`/room/${newRoomId()}${window.location.search}`)}>
           Start a room
         </button>
         <form
@@ -26,7 +26,7 @@ export default function Home() {
           onSubmit={(e) => {
             e.preventDefault();
             const c = code.trim().toLowerCase();
-            if (c) router.push(`/room/${encodeURIComponent(c)}`);
+            if (c) router.push(`/room/${encodeURIComponent(c)}${window.location.search}`);
           }}
         >
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Room code" aria-label="Room code" />
