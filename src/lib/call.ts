@@ -68,8 +68,8 @@ export type PeerView = {
 };
 
 /** Small JSON messages between friends over the data channel (hearts, chat, drawing...). */
-export type AppType = "fx" | "nudge" | "card" | "gn" | "chat" | "draw";
-const APP_TYPES = new Set<string>(["fx", "nudge", "card", "gn", "chat", "draw"]);
+export type AppType = "fx" | "strike" | "nudge" | "card" | "gn" | "chat" | "draw";
+const APP_TYPES = new Set<string>(["fx", "strike", "nudge", "card", "gn", "chat", "draw"]);
 const APP_MAX = 12_000; // characters per message
 export type AppHandler = (payload: any, from: { id: string; name: string }) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
 

@@ -322,13 +322,6 @@ a.primary, a.big { text-decoration: none; text-align: center; display: block; }
   display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
 .toast { background: rgba(20, 10, 30, 0.9); border: 1px solid rgba(255, 255, 255, 0.15); padding: 8px 14px; border-radius: 999px; font-size: 14px; }
-.fx { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
-.fx-item { position: absolute; bottom: 80px; opacity: 0; animation: fxrise ease-out both; will-change: transform, opacity; }
-@keyframes fxrise {
-  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
-  12% { opacity: 1; }
-  100% { transform: translate(var(--dx), -65dvh) scale(1.25); opacity: 0; }
-}
 .here { position: fixed; inset: 0; z-index: 35; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none; font-weight: 700; }
 .here-heart { font-size: 96px; }
 .here > span:last-child { background: rgba(20, 10, 30, 0.75); padding: 8px 18px; border-radius: 999px; font-size: 20px; }
@@ -362,7 +355,6 @@ a.primary, a.big { text-decoration: none; text-align: center; display: block; }
   .center.theme-couple, .call.theme-couple:not(.movie) { animation: none; }
   .hearts { display: none; }
   .lobby-heart.beat, .here-heart, .dots span { animation: none; }
-  .fx-item { animation: none; bottom: 40%; opacity: 1; }
 }
 
 /* drawing */
@@ -390,3 +382,60 @@ a.primary, a.big { text-decoration: none; text-align: center; display: block; }
   .sheet.board .board-wrap { grid-area: wrap; width: calc((100dvh - 160px) * 1.3333); }
   .sheet.board .draw-bar { grid-area: bar; }
 }
+
+/* ================= love strikes: one overlay layer for every flying effect ================= */
+/* Above video, faces, the control bar (z 2-3) and the panels (10), below toasts (40), knock banners (45) and the goodnight screen (60). Never takes a touch. */
+.strike-layer { position: fixed; inset: 0; z-index: 11; pointer-events: none; overflow: hidden; perspective: 900px; perspective-origin: 50% 45%; }
+.sx { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; will-change: transform, opacity; }
+.sx-i, .sx-abs {
+  position: absolute; left: 0; top: 0; translate: -50% -50%; display: block; line-height: 1; white-space: nowrap; transform-origin: 50% 50%;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, sans-serif;
+}
+.sx-obj { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.35)); }
+.sx-streak { width: 40px; height: 7px; border-radius: 4px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9)); }
+.sx-bit { font-size: 20px; }
+.sx-ring { border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 12px rgba(255, 255, 255, 0.6); }
+.sx-glow { border-radius: 16px; }
+.sx-star { color: #ffd23f; text-shadow: 0 0 6px #ff9f1c, 0 1px 0 #b45309; font-weight: 900; }
+.sx-pulse { animation: sx-pulse 0.55s ease-in-out infinite; }
+@keyframes sx-pulse { 50% { scale: 1.13; } }
+.sx-petal { width: 10px; height: 14px; background: linear-gradient(135deg, #ffb3cb, #ff3f7f); border-radius: 80% 0 80% 0; }
+.sx-conf { width: 8px; height: 12px; border-radius: 2px; background: #ff4f86; }
+.sx-spark { width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 1px currentColor; }
+.sx-rocket { width: 4px; height: 28px; border-radius: 2px; background: linear-gradient(#fff, transparent); }
+.sx-vignette { background: radial-gradient(ellipse at center, rgba(255, 60, 130, 0) 32%, rgba(255, 60, 130, 0.6) 100%); }
+.sx-wash { background: linear-gradient(rgba(130, 205, 255, 0.65), rgba(70, 150, 255, 0.42)); border-radius: 16px; }
+.sx-wiper { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.8), transparent); border-radius: 8px; }
+.sx-drip { border-radius: 0 0 8px 8px; opacity: 0.92; }
+.sx-line { height: 3px; border-radius: 2px; background: #fff; box-shadow: 0 0 5px #ff4b5c; }
+.sx-note {
+  white-space: normal; overflow-wrap: anywhere; text-align: left; background: #fff9e6; color: #4a2c2a; padding: 14px 16px 10px; border-radius: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font: 600 17px/1.4 "Bradley Hand", "Segoe Script", "Comic Sans MS", cursive;
+  background-image: repeating-linear-gradient(transparent 0 23px, rgba(200, 140, 150, 0.28) 23px 24px);
+}
+.sx-note small { display: block; margin-top: 6px; font: 11px system-ui, sans-serif; opacity: 0.6; text-align: right; }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 80; font-size: 40px; pointer-events: none; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.4)); }
+.drop-target { outline: 4px solid var(--accent) !important; outline-offset: -4px; }
+.tray { gap: 10px; }
+.tray-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.tray-item {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 12px; background: var(--panel-2);
+  font-size: 10px; line-height: 1.2; text-align: center; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.tray-item:active { transform: scale(0.94); }
+.tray-icon { font-size: 28px; line-height: 1.1; }
+.tray-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tray-foot .hint { margin-left: auto; }
+.ghost.on { outline: 1px solid var(--accent); }
+.sheet.face-tray { width: min(300px, calc(100% - 16px)); }
+.note-form { display: flex; gap: 8px; }
+.note-form input { flex: 1; }
+.note-form .primary { padding: 10px 16px; }
+.wish-btn {
+  position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 12; color: #4a1d3a; font-weight: 700;
+  background: linear-gradient(135deg, #ffd86b, #ff9ec4); padding: 12px 20px; border-radius: 999px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); animation: sx-pulse 1s ease-in-out infinite;
+}
+.touch-note { position: fixed; left: 50%; translate: -50% 0; top: calc(52px + env(safe-area-inset-top)); z-index: 12; background: rgba(60, 10, 50, 0.9); padding: 8px 14px; border-radius: 999px; font-size: 14px; max-width: calc(100% - 16px); text-align: center; }
+.round.heart { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.round.heart.holding { background: var(--accent); animation: heartbeat 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .sx-pulse, .wish-btn, .round.heart.holding { animation: none; } }
