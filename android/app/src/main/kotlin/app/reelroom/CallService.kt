@@ -21,6 +21,9 @@ import org.json.JSONObject
 object ShareBus {
     @Volatile var sharing = false
     var listener: ((String, JSONObject) -> Unit)? = null
+
+    /** Set by [CallService] while it runs: hands a rotated room key `{epoch, key, rm?}` to the share peer. */
+    @Volatile var keySink: ((JSONObject) -> Unit)? = null
     fun emit(type: String, detail: JSONObject) {
         if (type == "started") sharing = true
         if (type == "stopped" || type == "error" || type == "replaced") sharing = false
@@ -39,6 +42,11 @@ class CallService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        ShareBus.keySink = { key -> share?.updateKey(key) }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ROOM -> {
@@ -48,7 +56,12 @@ class CallService : Service() {
             }
             ACTION_SHARE -> {
                 val data = IntentCompat.getParcelableExtra(intent, EXTRA_DATA, Intent::class.java)
-                val cfg = intent.getStringExtra(EXTRA_CONFIG)?.let { ShareConfig.fromJson(JSONObject(it)) }
+                val cfg = intent.getStringExtra(EXTRA_CONFIG)?.let {
+                    try { ShareConfig.fromJson(JSONObject(it)) } catch (e: Exception) {
+                        ShareBus.emit("error", JSONObject().put("message", e.message ?: "Couldn't start sharing"))
+                        null
+                    }
+                }
                 if (data != null && cfg != null) {
                     inRoom = true
                     // Android 14+: the service must be a media-projection service before the projection is used.
@@ -80,6 +93,7 @@ class CallService : Service() {
     }
 
     override fun onDestroy() {
+        ShareBus.keySink = null
         share?.stop()
         releaseWakeLock()
         super.onDestroy()

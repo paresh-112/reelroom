@@ -1,0 +1,502 @@
+{
+  "generatedBy": "scripts/gen-crypto-vectors.mjs",
+  "roomId": "reel-ab12-6gq7nrtstyyoh37s",
+  "keys": {
+    "1": "yRfht2LHy24rioBpIiJ86Da-BnzBe_xGhq6-HXIDTJQ",
+    "2": "_WZZnUYv73ZN5fSr7ju87FEMjnJpxGaCeEMaJLP_pEo"
+  },
+  "ids": {
+    "host": "host-XQhTWlf5hxQj",
+    "guest": "guest-JwgySZvV_LZ4",
+    "phone": "phone-4eQpokPv6c4v",
+    "other": "other-Iujj1Vt8aQ-L"
+  },
+  "b64": [
+    {
+      "hex": "",
+      "b64": ""
+    },
+    {
+      "hex": "00",
+      "b64": "AA"
+    },
+    {
+      "hex": "ff",
+      "b64": "_w"
+    },
+    {
+      "hex": "fbff",
+      "b64": "-_8"
+    },
+    {
+      "hex": "fffefd",
+      "b64": "__79"
+    },
+    {
+      "hex": "00010203",
+      "b64": "AAECAw"
+    },
+    {
+      "hex": "fafbfcfdfe",
+      "b64": "-vv8_f4"
+    },
+    {
+      "hex": "868ba7bd281a3ecb873ae0b177c2feb3f055b52e0fe7a3e3f3a64f9267891b42",
+      "b64": "hounvSgaPsuHOuCxd8L-s_BVtS4P56Pj86ZPkmeJG0I"
+    },
+    {
+      "hex": "e6b07acd761b4046f621eac51d001e241c816282d532f74baa74592b1503f359ab",
+      "b64": "5rB6zXYbQEb2IerFHQAeJByBYoLVMvdLqnRZKxUD81mr"
+    },
+    {
+      "hex": "04977263332b67aaf443ea230064f504e7b4199a0e5814d8ae7631b44a95078d4094",
+      "b64": "BJdyYzMrZ6r0Q-ojAGT1BOe0GZoOWBTYrnYxtEqVB41AlA"
+    },
+    {
+      "hex": "fbff",
+      "b64": "-_8"
+    }
+  ],
+  "tags": [
+    {
+      "ep": 1,
+      "text": "",
+      "tag": "eW73KWw1zSkWElfhakTMPg"
+    },
+    {
+      "ep": 2,
+      "text": "",
+      "tag": "5BjKd917ZbAyGrsoY70Qh0"
+    },
+    {
+      "ep": 1,
+      "text": "present|a|",
+      "tag": "grhH8x-If7ELAsXm5BWJpF"
+    },
+    {
+      "ep": 2,
+      "text": "present|a|",
+      "tag": "DVQt0i-NM9OZMotUxDVUwT"
+    },
+    {
+      "ep": 1,
+      "text": "present|guest-JwgySZvV_LZ4|BPzk0hmXqsx",
+      "tag": "eyK_eryvXrtfpQDEdsR_vo"
+    },
+    {
+      "ep": 2,
+      "text": "present|guest-JwgySZvV_LZ4|BPzk0hmXqsx",
+      "tag": "WU-_vAl7SDCLdoc4Bi5aRW"
+    },
+    {
+      "ep": 1,
+      "text": "ünï|cödé|✓",
+      "tag": "kRcvZ94QloMiArFzepgDdg"
+    },
+    {
+      "ep": 2,
+      "text": "ünï|cödé|✓",
+      "tag": "Z4GXygx0TlVE4MeDiMjpPd"
+    }
+  ],
+  "messages": [
+    {
+      "ep": 1,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "sdp",
+        "sdp": {
+          "type": "offer",
+          "sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n"
+        }
+      },
+      "data": {
+        "ep": 1,
+        "iv": "RpUeZUBBarBda-ky",
+        "ct": "gPteKHPGypsuDa5D6FxGGeJLAPYD24rtXb6vc2iLthJvz0sVT55yEo1jaI_w5r0nOAa2FsSgAyVp071N5466O_4FbLKZljm12ZU7upF90trqM99Ut_7r2-V8xehgEoHiKex4ABxoKfgFIt4kSfRWnbPxHR4vGyUPjOclm_juOZbLsHYeFvY"
+      }
+    },
+    {
+      "ep": 1,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "ice",
+        "ice": {
+          "candidate": "candidate:1 1 udp 2113937151 192.168.0.5 54321 typ host",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0
+        }
+      },
+      "data": {
+        "ep": 1,
+        "iv": "68yrld8H_OS-0KsW",
+        "ct": "qkNXbaYHmmuX9FFnoClOO7Tg-b_rogim4bC9sCDWRYV4CMrxG7HC1styXMsWyhze5I_0uu98CuZzW3OEBqLiCp--aZ817Gq7edwdZ3USLlY2YXK99BGDtnC7H0OVArA9uAXbPWrzlVOvqnhZMQc_QMJXwAAEt0TpdettzymBQEdhgN275JBhCA"
+      }
+    },
+    {
+      "ep": 1,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "meta",
+        "meta": {
+          "v": 3,
+          "name": "Zoë 🎬",
+          "camOn": true,
+          "micOn": false,
+          "sharing": false
+        }
+      },
+      "data": {
+        "ep": 1,
+        "iv": "rQ-UVFYxFBQp0c-n",
+        "ct": "72h5KRWEGh3igMM_InRoW-YDTfwktcQCbUz3y8ppzV9E_8iJhvNk8A-3U-irMGywApcT-Pz_nrngbEPD6bqx4hNxAYQkmZg2Q54CAYDGUELrAI5-VgH-APYkN5MIInVNYyfRs7KUHUqU"
+      }
+    },
+    {
+      "ep": 1,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "reset"
+      },
+      "data": {
+        "ep": 1,
+        "iv": "fikmjHJEekS3izZ3",
+        "ct": "m0UbwhpK8slbhEi_Tkd6O-EcDilzXkttz0vQQaw"
+      }
+    },
+    {
+      "ep": 1,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "chat",
+        "text": "not a signaling type"
+      },
+      "data": {
+        "ep": 1,
+        "iv": "XeEQRRQrhOBI3cMy",
+        "ct": "YdGF-fq_coG9QRaZG3YBGfiMVPNZ8RTL5eSdVvGithZkFyZ9lg6WjyQEUkFxfrTU-WY2JdbKoQa9iQ"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "sdp",
+        "sdp": {
+          "type": "offer",
+          "sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n"
+        }
+      },
+      "data": {
+        "ep": 2,
+        "iv": "lWceIi3WFi2mx5Nv",
+        "ct": "5xYIQrXTMdsw-m2odm9LJ0tA4ZMMPvvbGe-5eWahGZmVTG9WlgLtc101Ai_aSuZ7Dx5DqF2tHBRuNP3mtYvbmIh9Vmia4FLdf_L1OKppcz31fnF4ElgYD-RJb7dL80KbVAodNNCjtg4SOtehnGL7mhR5isBnvKOVF3qnLLbtcZyaHEuM7Nk"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "ice",
+        "ice": {
+          "candidate": "candidate:1 1 udp 2113937151 192.168.0.5 54321 typ host",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0
+        }
+      },
+      "data": {
+        "ep": 2,
+        "iv": "-oL6StcL7EAVNLfh",
+        "ct": "ger4KMBjJf0PHTmOKy_7w-91WEfiEicKNsIUC_IDJyntYYZvLBABx4YibYLvsZstI6ACBctExQSDxZc2IUHBSUYzy9W3_R3LHjEGVeTFGAC72Z2hRxPEXIcTVs_gu7hQUP9DrL7rBIQe7RXIiifkzzndYhi_tpxzBOzFfH24wd6VAvdJytrM_Q"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "meta",
+        "meta": {
+          "v": 3,
+          "name": "Zoë 🎬",
+          "camOn": true,
+          "micOn": false,
+          "sharing": false
+        }
+      },
+      "data": {
+        "ep": 2,
+        "iv": "I2FWhRtyEfpkgZGI",
+        "ct": "IT5n0HAQ6_NxobLhS71YB1sYiHCpS_Hxh4qFkftIrOBX9kodmUPYKbIZ6Si-3L_SvpZFbLqwuV8urNwVw6EwFyxqZ9lF2tYHDx9D30KGYjI4tCD0ljl1dX2zvyAtOS0fIg0RzST9lRui"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "reset"
+      },
+      "data": {
+        "ep": 2,
+        "iv": "PRM6Yzr0H9B0xhYS",
+        "ct": "TEqXL3sGbTspIDpQI-nhBeHAcHH8mc7YFt8mfdY"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "chat",
+        "text": "not a signaling type"
+      },
+      "data": {
+        "ep": 2,
+        "iv": "2UXDu1LbRAEWmCxW",
+        "ct": "0L03AtP7gnfzUmdpsywHUT5b7T1lSttbVoiX4Fx61-1TGBBotfNIYh_5FYUsQ7DmGHw2KcxDWbFHow"
+      }
+    },
+    {
+      "ep": 1,
+      "from": "host-XQhTWlf5hxQj",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "sdp",
+        "sdp": {
+          "type": "offer",
+          "sdp": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n"
+        }
+      },
+      "data": {
+        "ep": 1,
+        "iv": "19pgb5OAZLIldPEC",
+        "ct": "GHbsly7_kOs0WrDp9ZnQN-jT2LFqxnZsQP_bwaoLuC2IP15i1z9gLxZoQGCG-BGcyekjIQuDq7EpdNsRhFwp3w8ePgaLnmNHk80zWOWO0oiJsk7vgM6n9uWa2JXm1cK5uUdQGaywgWxzSgWP-x4SWczQlxyF2JT5sIERM8uh8O0YNXkE-wM"
+      }
+    },
+    {
+      "ep": 2,
+      "from": "host-XQhTWlf5hxQj",
+      "to": "phone-4eQpokPv6c4v",
+      "msg": {
+        "t": "ice",
+        "ice": {
+          "candidate": "candidate:1 1 udp 2113937151 192.168.0.5 54321 typ host",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0
+        }
+      },
+      "data": {
+        "ep": 2,
+        "iv": "dZnLJB1snPrkntJC",
+        "ct": "SqxK7CBnozDBskCa2CwpmkDoHqgsWFasghPE0lOh8b4L_ts1_j7_lEhCkN_C3kjRnIsKJEVVB5jq7BWar_uhRjHRiTaLoQsTm79N88nqMyFedbPgwDlx4FavTDqkqbwurIqOGdkJa-mIzxlCQ0NiPdzrMWIiXEJT6twmKmn_-XObBxx_o6vfyA"
+      }
+    }
+  ],
+  "bad": [
+    {
+      "why": "sealed for a different recipient",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "6M86BgVCRZOLFEaV",
+        "ct": "dso1Cf62rRaDxdBBnvy-LPL2Fk0uXf5rgJeEnenfcSEa9NODNjWEJaqsBPVPlTVIN7k4krMvTtvORL2dhj_mI6XEhOt7qcACzi7s5U8hPuFo9WrOUaQUSiSkPPbqi2vItp4hVYM59KIYTd7H5LZ-yXUKMtgaJZe3Y28HN95awbWwYa7Vicw"
+      }
+    },
+    {
+      "why": "other room id",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "Zsm3nt0EVUu_KSQj",
+        "ct": "0W3JH8wg-bsDNyxLA2-yPo3QXMnN66lBfevj-5ZTy--yW17L3jE7WRioAOaDIDnE7oIAy_pBrZzmUyVCUpACcCVm6zC576fz-8Uiyi81FmKmg2RFKlbfHNjnVMGHyuRCjfpgECtUCPAufoIy_dQ6DVWLshq7Z4NgIJvWmBgQBeiENsQyvB8"
+      }
+    },
+    {
+      "why": "claims epoch 2 but sealed with epoch 1 key",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 2,
+        "iv": "neg51-klPzoVogpn",
+        "ct": "V6cxzba3OcX5TCn1qZwRnwyKhD_jDiUAs14bGiY1WshsV86HjDLEE1nFgBPsUVYzEuknLo-YNgn8c3jm1m7dD5zR41sNQoxD9rg896hETtz-DUHxnGtiNsxh9j6VhOvlIj4LdBfxsXrpS0iEC8L98WxjoMEmbdelLQxeB67pynm9vpkUG-U"
+      }
+    },
+    {
+      "why": "claimed sender differs",
+      "from": "other-Iujj1Vt8aQ-L",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "neg51-klPzoVogpn",
+        "ct": "V6cxzba3OcX5TCn1qZwRnwyKhD_jDiUAs14bGiY1WshsV86HjDLEE1nFgBPsUVYzEuknLo-YNgn8c3jm1m7dD5zR41sNQoxD9rg896hETtz-DUHxnGtiNsxh9j6VhOvlIj4LdBfxsXrpS0iEC8L98WxjoMEmbdelLQxeB67pynm9vpkUG-U"
+      }
+    },
+    {
+      "why": "tampered ciphertext",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "neg51-klPzoVogpn",
+        "ct": "A6cxzba3OcX5TCn1qZwRnwyKhD_jDiUAs14bGiY1WshsV86HjDLEE1nFgBPsUVYzEuknLo-YNgn8c3jm1m7dD5zR41sNQoxD9rg896hETtz-DUHxnGtiNsxh9j6VhOvlIj4LdBfxsXrpS0iEC8L98WxjoMEmbdelLQxeB67pynm9vpkUG-U"
+      }
+    },
+    {
+      "why": "tampered iv",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "Aeg51-klPzoVogpn",
+        "ct": "V6cxzba3OcX5TCn1qZwRnwyKhD_jDiUAs14bGiY1WshsV86HjDLEE1nFgBPsUVYzEuknLo-YNgn8c3jm1m7dD5zR41sNQoxD9rg896hETtz-DUHxnGtiNsxh9j6VhOvlIj4LdBfxsXrpS0iEC8L98WxjoMEmbdelLQxeB67pynm9vpkUG-U"
+      }
+    },
+    {
+      "why": "epoch 3 (unknown)",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 3,
+        "iv": "neg51-klPzoVogpn",
+        "ct": "V6cxzba3OcX5TCn1qZwRnwyKhD_jDiUAs14bGiY1WshsV86HjDLEE1nFgBPsUVYzEuknLo-YNgn8c3jm1m7dD5zR41sNQoxD9rg896hETtz-DUHxnGtiNsxh9j6VhOvlIj4LdBfxsXrpS0iEC8L98WxjoMEmbdelLQxeB67pynm9vpkUG-U"
+      }
+    },
+    {
+      "why": "missing ct",
+      "from": "guest-JwgySZvV_LZ4",
+      "to": "phone-4eQpokPv6c4v",
+      "data": {
+        "ep": 1,
+        "iv": "neg51-klPzoVogpn"
+      }
+    }
+  ],
+  "presence": [
+    {
+      "key": "host-XQhTWlf5hxQj",
+      "ep": 1,
+      "name": "Host Ana",
+      "valid": true,
+      "meta": {
+        "host": true,
+        "name": "Host Ana",
+        "id": "PUBKEY",
+        "ks": "SIG",
+        "ep": 1,
+        "ap": "HUtS9TmsubXIUEDCwv3ISV",
+        "n": "i_TJMvUwo8fthcDC.VI3bF8iCKSlJK-Sr9Rbuz8xOynm8SQwmXvAKJETy4bsRCVA"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "ep": 1,
+      "name": "Ben",
+      "valid": true,
+      "meta": {
+        "ep": 1,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "n": "QujQlbaQGnlykcvJ.PVsuWgtRRdj98J9T2CK2LPNv3ayNE3B3BFcLxdVl155TiaxYx35DFQQcb4v1VoRS5Ssi",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "ep": 2,
+      "name": "Ben",
+      "valid": true,
+      "meta": {
+        "ep": 2,
+        "ap": "WXGq7glA4jZwBcOnVhpfv7",
+        "n": "W9Aojtbjp0XP_X48.JogXloiPB5OIqyMwLVlsdrlqxAGwc3w5Hv41W4v83SvzNduNua4bbrEgufugNg5gttQS",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "other-Iujj1Vt8aQ-L",
+      "ep": 0,
+      "valid": false,
+      "why": "knock without proof",
+      "meta": {
+        "name": "Eve",
+        "id": "PUB",
+        "ek": "EK-eve",
+        "ks": "KS"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "valid": false,
+      "why": "proof made for another ek",
+      "meta": {
+        "ep": 1,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "n": "LBUaeQG0ryAYKlXB.sE0tCC03rDxzvOldC_vNU6eGED5J2hZnI3IFHRyZ",
+        "ek": "EK-other"
+      }
+    },
+    {
+      "key": "other-Iujj1Vt8aQ-L",
+      "valid": false,
+      "why": "proof copied from another presence key",
+      "meta": {
+        "ep": 1,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "n": "LBUaeQG0ryAYKlXB.sE0tCC03rDxzvOldC_vNU6eGED5J2hZnI3IFHRyZ",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "valid": false,
+      "why": "ep claims 2 but proof is epoch 1",
+      "meta": {
+        "ep": 2,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "n": "LBUaeQG0ryAYKlXB.sE0tCC03rDxzvOldC_vNU6eGED5J2hZnI3IFHRyZ",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "valid": false,
+      "why": "ap from a different room key",
+      "meta": {
+        "ep": 1,
+        "ap": "eZoe87Wf3QmpmU31BZZMte",
+        "n": "LBUaeQG0ryAYKlXB.sE0tCC03rDxzvOldC_vNU6eGED5J2hZnI3IFHRyZ",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "valid": false,
+      "why": "n missing",
+      "meta": {
+        "ep": 1,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "ek": "EK-guest"
+      }
+    },
+    {
+      "key": "guest-JwgySZvV_LZ4",
+      "valid": false,
+      "why": "n sealed with the wrong AAD",
+      "meta": {
+        "ep": 1,
+        "ap": "mBH1qxJHmdS2g69Tt7Vs2G",
+        "n": "KJ50oSj6enYBeXsB.cASqFw4SyytPgw9wSWj2zfAxM-UQksj-8H0uTw",
+        "ek": "EK-guest"
+      }
+    }
+  ]
+}

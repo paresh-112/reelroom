@@ -22,13 +22,13 @@ class RealtimeClient(
     private val anonKey: String,
     channelName: String,
     private val selfKey: String,
-    private val presence: JSONObject,
+    presence: JSONObject,
     private val exec: java.util.concurrent.ExecutorService,
     private val listener: Listener,
 ) {
     interface Listener {
-        /** Everyone else in the room: id -> their presence payload. */
-        fun onPeers(peers: Map<String, JSONObject>)
+        /** Everyone else in the room: presence key -> all of their presence payloads (untrusted until verified). */
+        fun onPeers(peers: Map<String, List<JSONObject>>)
         fun onSignal(from: String, data: JSONObject)
         fun onStatus(online: Boolean)
     }
@@ -45,6 +45,7 @@ class RealtimeClient(
     private var heartbeat: ScheduledFuture<*>? = null
     private var closed = false
     private var retries = 0
+    private var presence = presence // what we currently show; re-sent after every (re)join
     private val state = HashMap<String, MutableList<JSONObject>>() // presence: key -> metas
 
     fun connect() {
@@ -112,8 +113,7 @@ class RealtimeClient(
         when (msg.optString("event")) {
             "phx_reply" -> if (msg.optString("ref") == joinRef && payload.optString("status") == "ok") {
                 listener.onStatus(true)
-                push(topic, "presence", JSONObject()
-                    .put("type", "presence").put("event", "track").put("payload", presence))
+                pushPresence()
             }
             "presence_state" -> {
                 state.clear()
@@ -156,8 +156,17 @@ class RealtimeClient(
     }
 
     private fun emitPeers() {
-        listener.onPeers(state.filterKeys { it != selfKey }.mapValues { it.value.firstOrNull() ?: JSONObject() })
+        listener.onPeers(state.filterKeys { it != selfKey }.mapValues { it.value.toList() })
     }
+
+    /** Replaces what everyone sees about us (the room key rotated, so the proof in it changes). */
+    fun track(payload: JSONObject) {
+        presence = payload
+        if (ws != null && joinRef != null) pushPresence()
+    }
+
+    private fun pushPresence() = push(topic, "presence", JSONObject()
+        .put("type", "presence").put("event", "track").put("payload", presence))
 
     fun send(to: String, data: JSONObject) {
         val env = JSONObject().put("from", selfKey).put("to", to).put("data", data)
