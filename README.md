@@ -34,12 +34,27 @@ Use headphones while watching so your mic doesn't pick up the reels.
 
 ## How it works
 
-| Part | Service | Why |
+| Part | Service | Cost |
 | --- | --- | --- |
-| Website + API | Vercel | Hosts the app and the `/api/ice` route |
-| Signaling (who's in the room, connection setup) | Supabase Realtime (free) | Tiny messages only; no video goes through it |
-| Video and audio | WebRTC peer-to-peer | Free, lowest delay, no minute limits |
-| Backup relay | Cloudflare Realtime TURN (free 1,000 GB/month) | Used only when a network blocks direct connections |
+| Website + API | Vercel **Hobby** plan | Free, no card. Never bills; at its limits it pauses instead |
+| Signaling (who's in the room, connection setup) | Supabase **Free** plan | Free, no card. Tiny messages only; no video goes through it |
+| Video and audio | WebRTC peer-to-peer + free public STUN | Free, no limits: video goes straight between your phones |
+| Backup relay (optional) | Metered Open Relay **free** plan (20 GB/month) | Free. Only used when a network blocks direct connections |
+| Code | GitHub | Free |
+
+## Free-only rules
+
+This project must only use free services. **No paid plans, no credit card.**
+
+- If any signup asks for a credit card, stop and skip that service.
+- Don't upgrade Vercel, Supabase or Metered to a paid plan, and don't start "Pro trials".
+- The backup relay is optional. Without it, calls still work on most Wi-Fi and mobile networks;
+  only some strict networks fail to connect.
+- When a call goes through the relay, the app automatically switches that connection to data-saver
+  quality so the free 20 GB lasts longer. If the quota runs out, the relay just stops working until
+  next month; nothing is billed.
+- Usage for 3 friends is tiny for Vercel and Supabase: one small API call per join, and a few
+  hundred signaling messages per call.
 
 Without Supabase keys the app runs in **test mode**: it only connects tabs inside the same browser.
 
@@ -51,14 +66,31 @@ Without Supabase keys the app runs in **test mode**: it only connects tabs insid
 2. Project Settings → API: copy the **Project URL** and the **anon public** key.
 3. Realtime needs no extra setup for this app (it uses public Broadcast and Presence channels).
 
-Free Supabase projects pause after a week without use; daily use keeps it awake.
+### 2. Keep Supabase awake (recommended)
 
-### 2. Cloudflare TURN (recommended, so calls don't fail on strict mobile networks)
+Free Supabase projects pause after a week without database activity. The app writes one tiny row
+each time someone joins, which keeps it awake. In Supabase → **SQL Editor**, run once:
 
-1. In the Cloudflare dashboard go to **Realtime → TURN Server** and create a TURN key.
-2. Copy the **Turn Token ID** and the **API Token**.
+```sql
+create table if not exists public.reelroom_heartbeat (
+  room text primary key,
+  seen_at timestamptz not null default now()
+);
+alter table public.reelroom_heartbeat enable row level security;
+create policy "heartbeat read" on public.reelroom_heartbeat for select to anon using (true);
+create policy "heartbeat insert" on public.reelroom_heartbeat for insert to anon with check (true);
+create policy "heartbeat update" on public.reelroom_heartbeat for update to anon using (true) with check (true);
+```
 
-### 3. Run locally
+If the project ever pauses anyway, open the Supabase dashboard and click **Restore** (free).
+
+### 3. Backup relay (optional, free)
+
+1. Sign up for the free plan at <https://www.metered.ca/tools/openrelay/>. Skip this step if it asks
+   for a credit card.
+2. Copy your app domain (like `yourapp.metered.live`) and your **API key**.
+
+### 4. Run locally
 
 ```bash
 cp .env.example .env.local   # then fill in the values
@@ -68,14 +100,15 @@ npm run dev
 
 Open <http://localhost:3000>.
 
-### 4. Deploy on Vercel
+### 5. Deploy on Vercel
 
-1. Import this GitHub repo at <https://vercel.com/new>.
+1. Import this GitHub repo at <https://vercel.com/new> on the free **Hobby** plan.
+   Set **Production Branch** to `prod` (Project Settings → Git).
 2. Add the environment variables from `.env.example`:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `CF_TURN_KEY_ID`
-   - `CF_TURN_API_TOKEN`
+   - `METERED_DOMAIN` (optional)
+   - `METERED_API_KEY` (optional)
 3. Deploy. Share the room link (for example `https://your-app.vercel.app/room/our-gang`) with your friends.
 
 On phones, open the link and use **Add to Home Screen** (iPhone) or **Install app** (Android).
@@ -89,7 +122,7 @@ Anyone who knows the room code can join. Use a code that's hard to guess.
 ```
 src/app/page.tsx            Home: start or join a room
 src/app/room/[id]/page.tsx  Room page
-src/app/api/ice/route.ts    STUN + short-lived Cloudflare TURN credentials
+src/app/api/ice/route.ts    Free STUN + optional free Metered TURN credentials
 src/components/Room.tsx     Lobby, call screen, sound panel
 src/lib/call.ts             WebRTC mesh, tracks, audio mixer, reconnects
 src/lib/signaling.ts        Supabase Realtime signaling (+ same-browser test mode)
