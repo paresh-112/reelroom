@@ -16,7 +16,6 @@ import {
   ChatPanel,
   ConfirmButton,
   FloatingHearts,
-  FxLayer,
   GoodnightOverlay,
   GoodnightPanel,
   KnockBanner,
@@ -26,16 +25,17 @@ import {
   thereTime,
   useCards,
   useChat,
-  useFx,
   useGoodnight,
   useNow,
   useNudge,
   useToasts,
 } from "./Extras";
+import { AnimPanel, FxSettings, StrikeLayer, StrikeNotes, StrikeTray, useStrikes } from "./Strikes";
+import { LEGACY_FX } from "@/lib/strikes";
 
 export type Theme = "couple" | "friends";
 type Boot = { kind: "insecure" } | { kind: "ready"; role: "host" | "guest"; ident: Identity; theme: Theme };
-type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo";
+type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo" | "tray" | "anim" | "fx";
 
 const themeClass = (t: Theme) => (t === "couple" ? "theme-couple" : "");
 
@@ -310,7 +310,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   const pageVisible = usePageVisible();
 
   // ---- the small features ----
-  const fx = useFx(call, !v.listenMode);
+  const strikes = useStrikes({ call, v, people, couple, toast: toasts.push });
   const nudge = useNudge(call, toasts.push);
   const openCards = useCallback(() => setPanel((p) => (p === "cards" ? p : "cards")), []);
   const cards = useCards(call, openCards);
@@ -361,7 +361,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
     const l = lastTap.current;
     if (t - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40) {
       lastTap.current.t = 0;
-      fx.send("💗");
+      strikes.throwAt("heart");
     } else lastTap.current = { t, x: e.clientX, y: e.clientY };
   };
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
@@ -507,7 +507,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Video stream={sharer!.stream} fit="contain" className="stage-video" />
           </section>
           {store && <DrawCanvas store={store} layer="m" active={drawOn} pen={pen} className="draw-overlay" />}
-          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} />
+          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} />
           {drawOn && store && (
             <div className="draw-dock">
               <DrawBar
@@ -529,6 +529,8 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
         <section className={`tiles n${people.length + 1}`}>
           <Tile
             self
+            faceId={v.selfId}
+            onFace={() => strikes.openFace(v.selfId)}
             name={isHost ? "You 👑" : "You"}
             initial={myInitial}
             camOn={v.camOn && !v.listenMode}
@@ -541,6 +543,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
               key={p.id}
               p={v.listenMode ? { ...p, camOn: false } : p}
               clock={thereTime(p.tz, now)}
+              onFace={() => strikes.openFace(p.id)}
               onRemove={isHost && !p.host ? () => void call.kick(p.id) : undefined}
             />
           ))}
@@ -576,7 +579,8 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           unread={chat.unread}
           drawOn={drawOn}
           go={(p) => setPanel(p)}
-          onFx={fx.send}
+          onFx={(e) => LEGACY_FX[e] && strikes.throwAt(LEGACY_FX[e])}
+          sendingTo={strikes.tid && people.length > 1 ? (people.find((x) => x.id === strikes.tid)?.name ?? null) : null}
           onNudge={() => {
             nudge();
             setPanel(null);
@@ -616,6 +620,14 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           onClose={() => setPanel(null)}
         />
       )}
+      {panel === "tray" && (
+        <StrikeTray ctl={strikes} people={people} selfId={v.selfId} face={null} onClose={() => setPanel(null)} onSettings={() => setPanel("fx")} />
+      )}
+      {strikes.faceTray && panel === null && (
+        <StrikeTray ctl={strikes} people={people} selfId={v.selfId} face={strikes.faceTray} onClose={() => strikes.openFace(null)} onSettings={() => (strikes.openFace(null), setPanel("fx"))} />
+      )}
+      {panel === "anim" && <AnimPanel ctl={strikes} people={people} selfId={v.selfId} onClose={() => setPanel(null)} />}
+      {panel === "fx" && <FxSettings ctl={strikes} people={people} onClose={() => setPanel(null)} />}
       {panel === "cards" && <CardsPanel card={cards.card} show={cards.show} onClose={() => setPanel(null)} />}
       {panel === "chat" && <ChatPanel msgs={chat.msgs} send={chat.send} onClose={() => setPanel(null)} />}
       {panel === "goodnight" && (
@@ -690,7 +702,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           </button>
         )}
         {!v.listenMode && (
-          <button className="round" onClick={() => fx.send("💗")} aria-label="Send hearts" title="Send hearts">
+          <button
+            className={`round heart ${panel === "tray" ? "active" : ""} ${strikes.touchUI.mine ? "holding" : ""}`}
+            {...strikes.heartBtn(() => toggle("tray"))}
+            aria-label="Hearts and strikes"
+            title="Tap: throw a heart or something playful. Press and hold together: touch hearts"
+          >
             💗
           </button>
         )}
@@ -703,7 +720,8 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
       </nav>
 
       <Toasts list={toasts.list} />
-      {!v.listenMode && <FxLayer items={fx.items} />}
+      <StrikeLayer ctl={strikes} />
+      <StrikeNotes ctl={strikes} people={people} selfName={myName} />
       {here && (
         <div className="here" role="status">
           <span className="here-heart">💗</span>
@@ -726,6 +744,7 @@ function MoreMenu(p: {
   drawOn: boolean;
   go: (p: Panel) => void;
   onFx: (e: string) => void;
+  sendingTo: string | null;
   onNudge: () => void;
   onDraw: () => void;
   onListen: () => void;
@@ -758,8 +777,11 @@ function MoreMenu(p: {
           </button>
         ))}
       </div>
+      {p.sendingTo && <p className="hint">Sending to {p.sendingTo}. Change it in the 💗 tray.</p>}
       <div className="more-grid">
         {item("💗", "Thinking of you", p.onNudge)}
+        {visual && item("💥", "Strikes", () => p.go("tray"))}
+        {visual && item("✨", "Animations", () => p.go("anim"))}
         {item("🃏", "Cards", () => p.go("cards"))}
         {item("💬", "Chat", () => p.go("chat"), p.unread > 0 && <span className="count-badge">{p.unread}</span>)}
         {item("🌙", "Goodnight timer", () => p.go("goodnight"))}
@@ -770,6 +792,7 @@ function MoreMenu(p: {
         {p.shareSupported && !p.isSharing && item("🎵", "Share audio only", p.onAudioShare)}
         {v.camOn && item("🔄", "Flip camera", p.onFlip)}
         {p.movie && item(p.fullscreen ? "🗗" : "⛶", p.fullscreen ? "Exit full screen" : "Full screen", p.onFullscreen)}
+        {item("⚙️", "Effect settings", () => p.go("fx"))}
         {item("🎚️", "Sound settings", () => p.go("mixer"))}
       </div>
     </aside>
@@ -872,6 +895,7 @@ function faceWidth(item: FaceItem, vp: { w: number; h: number }, self: boolean) 
 }
 
 type Face = {
+  id: string; // data-face: the person's id (strikes land on it)
   key: string;
   name: string;
   self: boolean;
@@ -893,17 +917,20 @@ function Faces({
   showMe,
   myInitial,
   faces,
+  onStrike,
 }: {
   v: CallView;
   showMe: boolean;
   myInitial: string;
   faces: ReturnType<typeof useFaceLayout>;
+  onStrike: (id: string) => void;
 }) {
   const vp = useViewport();
   const { layout, update } = faces;
 
   // Everyone, with the auto rule applied to people the user hasn't placed.
   const me: Face = {
+    id: v.selfId,
     key: ME,
     name: myInitial,
     self: true,
@@ -921,6 +948,7 @@ function Faces({
   if (showMe) shown.push(me);
   for (const p of ranked) {
     const f: Face = {
+      id: p.id,
       key: p.name,
       name: p.name,
       self: false,
@@ -978,6 +1006,7 @@ function Faces({
           pos={positions.get(f.key)!}
           vp={vp}
           update={(patch) => update(f.key, patch)}
+          onStrike={() => onStrike(f.id)}
         />
       ))}
     </div>
@@ -990,12 +1019,14 @@ function FaceBubble({
   pos,
   vp,
   update,
+  onStrike,
 }: {
   face: Face;
   item: FaceItem;
   pos: { x: number; y: number; w: number; h: number };
   vp: { w: number; h: number };
   update: (patch: Partial<FaceItem>) => void;
+  onStrike: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const g = useRef<{ mode: "move" | "resize"; x: number; y: number; moved: boolean } | null>(null);
@@ -1087,6 +1118,8 @@ function FaceBubble({
       }}
       title={min ? `${label} (tap to show)` : label}
       data-name={label}
+      data-face={face.id}
+      data-face-self={face.self ? "" : undefined}
     >
       {min ? (
         <span className="face-dot">{(face.self ? face.name : face.name).slice(0, 1).toUpperCase()}</span>
@@ -1103,6 +1136,9 @@ function FaceBubble({
           </span>
           {face.interrupted && <span className="status">On another call</span>}
           <div className="face-tools">
+            <button className="bubble-tool" onClick={onStrike} aria-label={`Throw something at ${label}`}>
+              💥
+            </button>
             <button className="bubble-tool" onClick={() => update({ size: "min" })} aria-label={`Minimize ${label}`}>
               –
             </button>
@@ -1124,7 +1160,7 @@ function FaceBubble({
   );
 }
 
-function PeerTile({ p, clock, onRemove }: { p: PeerView; clock?: string | null; onRemove?: () => void }) {
+function PeerTile({ p, clock, onRemove, onFace }: { p: PeerView; clock?: string | null; onRemove?: () => void; onFace?: () => void }) {
   const status =
     p.connection !== "connected"
       ? p.connection === "failed"
@@ -1135,6 +1171,8 @@ function PeerTile({ p, clock, onRemove }: { p: PeerView; clock?: string | null; 
         : null;
   return (
     <Tile
+      faceId={p.id}
+      onFace={onFace}
       name={p.host ? `${p.name} 👑` : p.name}
       camOn={p.camOn}
       micOn={p.micOn}
@@ -1161,9 +1199,16 @@ function Tile(props: {
   clock?: string | null;
   onRemove?: () => void;
   removeName?: string;
+  faceId?: string;
+  onFace?: () => void;
 }) {
   return (
-    <div className={`tile ${props.speaking ? "speaking" : ""}`}>
+    <div
+      className={`tile ${props.speaking ? "speaking" : ""}`}
+      data-face={props.faceId}
+      data-face-self={props.self ? "" : undefined}
+      onClick={(e) => !(e.target as HTMLElement).closest("button, input") && props.onFace?.()}
+    >
       {props.onRemove && (
         <span className="tile-remove">
           <ConfirmButton label="Remove" ask={`Remove ${props.removeName}?`} onYes={props.onRemove} className="tool round-x" />

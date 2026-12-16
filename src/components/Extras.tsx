@@ -52,56 +52,7 @@ export function thereTime(tz: string, now: number): string | null {
   }
 }
 
-// ---------------------------------------------------------------- hearts, kisses, reactions
-
-const FX_OK = new Set(["💗", "💋", "🤗", "😂", "😍", "😮", "🔥", "👏"]);
-type Fx = { id: number; e: string; x: number; dx: number; d: number; delay: number; s: number };
-
-export function useFx(call: Call, enabled: boolean) {
-  const [items, setItems] = useState<Fx[]>([]);
-  const n = useRef(0);
-  const live = useRef(enabled);
-  live.current = enabled;
-  const burst = useCallback((e: string, count: number) => {
-    if (!live.current) return;
-    const add: Fx[] = Array.from({ length: count }, () => ({
-      id: ++n.current,
-      e,
-      x: 8 + Math.random() * 84,
-      dx: (Math.random() - 0.5) * 70,
-      d: 2200 + Math.random() * 1200,
-      delay: Math.random() * 300,
-      s: 24 + Math.random() * 22,
-    }));
-    setItems((l) => [...l, ...add].slice(-36));
-    setTimeout(() => setItems((l) => l.filter((i) => !add.includes(i))), 3800);
-  }, []);
-  useEffect(() => call.onApp("fx", (p) => FX_OK.has(p?.e) && burst(p.e, 6)), [call, burst]);
-  const send = useCallback(
-    (e: string) => {
-      if (!FX_OK.has(e)) return;
-      call.sendApp("fx", { e });
-      burst(e, 7);
-    },
-    [call, burst],
-  );
-  return { items, send };
-}
-export function FxLayer({ items }: { items: Fx[] }) {
-  return (
-    <div className="fx" aria-hidden="true">
-      {items.map((i) => (
-        <span
-          key={i.id}
-          className="fx-item"
-          style={{ left: `${i.x}%`, fontSize: i.s, animationDuration: `${i.d}ms`, animationDelay: `${i.delay}ms`, ["--dx" as string]: `${i.dx}px` }}
-        >
-          {i.e}
-        </span>
-      ))}
-    </div>
-  );
-}
+// ---------------------------------------------------------------- floating hearts (hearts, kisses, hugs and reactions now live in Strikes.tsx)
 
 /** Cheap CSS-only floating hearts behind the call (couple theme). Paused when hidden or in movie mode. */
 export function FloatingHearts({ paused }: { paused: boolean }) {
