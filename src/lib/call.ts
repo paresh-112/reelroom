@@ -1,6 +1,8 @@
 "use client";
 
-import { createSignaling, type PeerInfo, type Signaling } from "./signaling";
+import type { PeerInfo } from "./signaling";
+import { SecureRoom, type SecureView } from "./secure";
+import type { Identity } from "./crypto";
 import { android, isAndroidApp, type AndroidEvent } from "./androidBridge";
 import {
   AUDIO_BITRATE,
@@ -33,6 +35,7 @@ export type Meta = {
   hidden: boolean; // their app is in the background: don't send them video
   camId: string;
   screenId: string;
+  tz: string; // IANA time zone, for "11:40 pm there"
 };
 
 type Msg =
@@ -54,6 +57,9 @@ export type PeerView = {
   interrupted: boolean;
   /** The Android app's screen-share participant: show its screen, but no face tile. */
   screenOnly: boolean;
+  /** Verified room host (signature checked against the room link). */
+  host: boolean;
+  tz: string;
   speaking: boolean;
   lastSpokeAt: number;
   voiceVolume: number;
@@ -61,7 +67,18 @@ export type PeerView = {
   screenStream: MediaStream | null;
 };
 
+/** Small JSON messages between friends over the data channel (hearts, chat, drawing...). */
+export type AppType = "fx" | "nudge" | "card" | "gn" | "chat" | "draw";
+const APP_TYPES = new Set<string>(["fx", "nudge", "card", "gn", "chat", "draw"]);
+const APP_MAX = 12_000; // characters per message
+export type AppHandler = (payload: any, from: { id: string; name: string }) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
+
 export type CallView = {
+  selfId: string;
+  role: "host" | "guest";
+  /** waiting: knocked, not admitted yet. in: in the call. The others end the session. */
+  phase: "connecting" | "waiting" | "in" | "denied" | "kicked" | "ended" | "left";
+  secure: SecureView | null;
   joined: boolean;
   online: boolean;
   signaling: "supabase" | "local" | null;
@@ -114,6 +131,10 @@ class Peer {
   screenOnly = false; // Android app screen-share participant
   gotFirstRemote = false; // polite side waits for the first offer, which avoids start-up glare
   lastResetAt = 0;
+  host = false; // verified room host
+  tokens = 200; // app-message rate limit (token bucket)
+  tokensAt = Date.now();
+  lastNudgeAt = 0;
   disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
   connectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -146,7 +167,6 @@ export class Call {
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
-  private signaling: Signaling | null = null;
   private peers = new Map<string, Peer>();
   private listeners = new Set<() => void>();
   private view: CallView;
@@ -190,12 +210,29 @@ export class Call {
   private loop: ReturnType<typeof setInterval> | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
 
+  private room: SecureRoom | null = null;
+  private mediaStarted = false;
+  private mediaReady = false;
+  private pendingPeers: PeerInfo[] | null = null;
+  private opts = { cam: false, mic: false };
+  private fade = 1; // goodnight: master volume factor
+  private appHandlers = new Map<string, Set<AppHandler>>();
+  private openHandlers = new Set<(id: string) => void>();
+  private sendTokens = 200;
+  private sendTokensAt = Date.now();
+
   constructor(
     private roomId: string,
     private name: string,
+    private role: "host" | "guest",
+    private ident: Identity,
   ) {
     const saver = typeof localStorage !== "undefined" && localStorage.getItem("reelroom:quality") === "saver";
     this.view = {
+      selfId: this.selfId,
+      role,
+      phase: "connecting",
+      secure: null,
       joined: false,
       online: false,
       signaling: null,
@@ -224,6 +261,10 @@ export class Call {
     };
   }
 
+  get displayName() {
+    return this.name;
+  }
+
   // ---------- store plumbing for React ----------
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -248,6 +289,8 @@ export class Call {
       sharingAudioOnly: !!m?.sharingAudioOnly,
       interrupted: !!m?.interrupted,
       screenOnly: p.screenOnly,
+      host: p.host,
+      tz: m?.tz ?? "",
       speaking: p.speaking,
       lastSpokeAt: p.lastVoiceAt,
       voiceVolume: p.voiceVolume,
@@ -275,21 +318,20 @@ export class Call {
     }
 
     await this.refreshIce();
+    this.opts = opts;
 
-    if (!hasMediaDevices()) {
-      this.emit({ error: INSECURE_MSG });
-    } else {
-      if (opts.mic) await this.setMic(true);
-      if (opts.cam) await this.setCam(true);
-    }
+    // The host is in right away. A guest starts no camera or mic until the host has let them in.
+    if (this.role === "host") await this.startMedia();
 
-    this.signaling = createSignaling(this.roomId, { id: this.selfId, name: this.name }, {
+    this.room = new SecureRoom(this.roomId, this.selfId, this.name, this.role, this.ident, {
       onPeers: (list) => this.onPeers(list),
-      onMessage: (from, data) => this.onMessage(from, data as Msg),
+      onMessage: (from, msg) => this.onMessage(from, msg as Msg),
       onStatus: (online) => this.emit({ online }),
+      onState: (s) => this.onSecure(s),
     });
-    this.emit({ joined: true, signaling: this.signaling.kind });
-    await this.signaling.join();
+    this.emit({ joined: true, phase: this.role === "host" ? "in" : "connecting" });
+    await this.room.join();
+    this.emit({ signaling: this.room.signalingKind });
 
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("pagehide", this.onPageHide);
@@ -304,10 +346,78 @@ export class Call {
     void this.keepAwake();
   }
 
-  leave() {
+  private async startMedia() {
+    if (this.mediaStarted) return;
+    this.mediaStarted = true;
+    if (!hasMediaDevices()) this.emit({ error: INSECURE_MSG });
+    else {
+      if (this.opts.mic) await this.setMic(true);
+      if (this.opts.cam) await this.setCam(true);
+    }
+    this.mediaReady = true;
+    if (this.pendingPeers) {
+      const l = this.pendingPeers;
+      this.pendingPeers = null;
+      this.onPeers(l);
+    }
+  }
+
+  /** Security state changed: admitted, declined, removed, or the room ended. */
+  private onSecure(s: SecureView) {
+    if (this.left) return;
+    this.syncNativeKey();
+    if (s.phase === "admitted" && this.role === "guest" && !this.mediaStarted) {
+      void this.startMedia().then(() => {
+        if (!this.left) this.emit({ phase: "in" });
+      });
+    }
+    if (s.phase === "denied" || s.phase === "kicked" || s.phase === "ended") {
+      this.leave(s.phase);
+      this.emit({ secure: s });
+      return;
+    }
+    this.emit({ secure: s, phase: this.role === "host" || this.view.phase === "in" ? "in" : "waiting" });
+  }
+
+  // ---------- host controls (ignored for guests) ----------
+  admit(key: string, remember: boolean) {
+    return this.room?.admit(key, remember);
+  }
+  decline(key: string) {
+    return this.room?.decline(key);
+  }
+  kick(peerId: string) {
+    return this.room?.kick(peerId);
+  }
+  revoke(id: string) {
+    this.room?.revoke(id);
+  }
+  allowAgain(id: string) {
+    this.room?.allowAgain(id);
+  }
+  setLock(on: boolean) {
+    this.room?.setLock(on);
+  }
+  setTheme(t: string) {
+    this.room?.setTheme(t);
+  }
+  async endRoom() {
+    await this.room?.endRoom();
+    await new Promise((r) => setTimeout(r, 300)); // let the "ended" messages leave before we hang up
+    this.leave();
+  }
+  debugSecure() {
+    return this.room?.debug();
+  }
+  debugPeers() {
+    return [...this.peers.values()].map((p) => ({ id: p.id, name: p.name, state: p.pc?.connectionState, host: p.host }));
+  }
+
+  leave(final: "denied" | "kicked" | "ended" | "left" = "left") {
+    if (this.left) return;
     this.left = true;
     if (this.offAndroid) {
-      if (this.view.nativeSharing) android.stopShare();
+      android.stopShare(); // also while Android's permission dialogs are still open
       android.setInRoom(false);
       this.offAndroid();
       this.offAndroid = null;
@@ -323,8 +433,8 @@ export class Call {
     if (this.loop) clearInterval(this.loop);
     for (const p of this.peers.values()) this.closePeer(p);
     this.peers.clear();
-    this.signaling?.leave();
-    this.signaling = null;
+    this.room?.leave();
+    this.room = null;
     for (const t of [this.rawMic, this.boostedMic, this.camTrack, this.screenVideo, this.screenAudio]) t?.stop();
     this.rawMic = this.boostedMic = this.camTrack = this.screenVideo = this.screenAudio = null;
     void this.ctx?.close();
@@ -333,22 +443,36 @@ export class Call {
     this.wakeLock = null;
     this.micGain = null;
     (window as unknown as { __reelroom?: Call }).__reelroom = undefined;
-    this.emit({ joined: false, camOn: false, micOn: false, sharing: false, localCam: null, localScreen: null });
+    this.emit({ joined: false, phase: final, camOn: false, micOn: false, sharing: false, localCam: null, localScreen: null });
   }
 
-  private onPageHide = () => this.signaling?.leave();
+  private onPageHide = () => this.room?.leave();
 
   // ---------- Android app: share this phone's screen and sound ----------
   private offAndroid: (() => void) | null = null;
 
   /** Only inside the Android app: it joins the room as "<name>'s phone" and sends the screen + app sound. */
+  private nativeEpoch = 0;
+  private nativeOn = false; // from startShare until stopped / error / replaced / cancelled
+
   startNativeShare(withVideo: boolean) {
+    const k = this.room?.roomKey();
+    if (!android.canSecureShare()) {
+      this.emit({ error: "Update the ReelRoom app to share your phone in this room" });
+      return;
+    }
+    if (!k) {
+      this.emit({ error: "Join the room first" });
+      return;
+    }
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!supabaseUrl || !anonKey) {
       this.emit({ error: "Sharing from the phone needs the online room (Supabase keys aren't set up)." });
       return;
     }
+    this.nativeEpoch = k.epoch;
+    this.nativeOn = true;
     android.startShare({
       roomId: this.roomId,
       name: this.name,
@@ -357,7 +481,18 @@ export class Call {
       supabaseUrl,
       anonKey,
       iceServers: this.iceServers,
+      roomKey: k.key,
+      epoch: k.epoch,
     });
+  }
+
+  /** After a rekey (host removed someone) the phone's share peer needs the new key. Also after "started":
+   *  a rekey can happen while Android's permission dialogs are open. */
+  private syncNativeKey() {
+    const k = this.room?.roomKey();
+    if (!this.nativeOn || !k || k.epoch <= this.nativeEpoch) return;
+    this.nativeEpoch = k.epoch;
+    android.updateKey({ epoch: k.epoch, key: k.key, rm: k.rm });
   }
 
   stopNativeShare() {
@@ -368,14 +503,21 @@ export class Call {
     switch (e.type) {
       case "started":
         this.emit({ nativeSharing: true, nativeVideo: e.withVideo !== false, error: null });
+        this.syncNativeKey();
         break;
       case "stopped":
+        this.nativeOn = false;
         this.emit({ nativeSharing: false });
         break;
+      case "cancelled":
+        this.nativeOn = false;
+        break;
       case "replaced":
+        this.nativeOn = false;
         this.emit({ nativeSharing: false, error: `${String(e.by || "A friend")} started sharing, so your share stopped.` });
         break;
       case "error":
+        this.nativeOn = false;
         this.emit({ nativeSharing: false, error: String(e.message || "Couldn't share the phone screen") });
         break;
       case "leave": // "Leave" tapped in the notification
@@ -432,6 +574,7 @@ export class Call {
       screenGain: p.screenGain ? +p.screenGain.gain.value.toFixed(2) : null,
       speaking: p.speaking,
       duckFactor: this.duckFactor,
+      fade: this.fade,
       sending: Object.fromEntries(
         ROLES.filter((r) => p.senders[r]).map((r) => {
           const snd = p.senders[r]!;
@@ -840,6 +983,12 @@ export class Call {
     this.applyVolumes();
   }
 
+  /** Goodnight timer: master volume factor 0..1 for everything we play. */
+  setFade(f: number) {
+    this.fade = Math.min(1, Math.max(0, f));
+    this.applyVolumes();
+  }
+
   setDuck(on: boolean) {
     LS.set("duck", on ? 1 : 0);
     this.emit({ duck: on });
@@ -864,13 +1013,13 @@ export class Call {
     // Listen mode (or no Web Audio): play through real <audio> elements, which phones keep playing with
     // the screen locked. Element volume tops out at 100%.
     const elements = this.view.listenMode || !this.ctx;
-    const screenLevel = this.view.listenPaused ? 0 : this.view.reelsVolume * this.duckFactor;
+    const screenLevel = this.view.listenPaused ? 0 : this.view.reelsVolume * this.duckFactor * this.fade;
     for (const p of this.peers.values()) {
-      p.voiceGain?.gain.setTargetAtTime(elements ? 0 : p.voiceVolume, now, 0.05);
+      p.voiceGain?.gain.setTargetAtTime(elements ? 0 : p.voiceVolume * this.fade, now, 0.05);
       p.screenGain?.gain.setTargetAtTime(elements ? 0 : screenLevel, now, 0.12);
       for (const r of p.audio.values()) {
         r.el.muted = !elements;
-        r.el.volume = Math.min(1, r.kind === "voice" ? p.voiceVolume : screenLevel);
+        r.el.volume = Math.min(1, r.kind === "voice" ? p.voiceVolume * this.fade : screenLevel);
         if (elements && r.el.paused) r.el.play().catch(() => {});
       }
     }
@@ -952,13 +1101,18 @@ export class Call {
 
   // ---------- peers ----------
   private onPeers(all: PeerInfo[]) {
-    // My own phone's screen-share participant: no need to receive my own screen back.
+    if (this.left) return;
+    if (!this.mediaReady) {
+      this.pendingPeers = all; // admitted, but our own camera/mic is still starting
+      return;
+    }
     const list = all.filter((p) => !(p.screenOnly && p.owner === this.selfId));
     const ids = new Set(list.map((p) => p.id));
     for (const info of list) {
       const peer = this.peers.get(info.id) ?? this.addPeer(info.id, info.name);
       peer.name = info.name;
       peer.screenOnly = !!info.screenOnly;
+      peer.host = !!info.host;
     }
     for (const [id, p] of this.peers) {
       if (!ids.has(id)) {
@@ -986,10 +1140,16 @@ export class Call {
 
     // Same channel id on both sides: no glare, and the call connects even before anyone has a camera on.
     p.dc = pc.createDataChannel("meta", { negotiated: true, id: 0 });
-    p.dc.onopen = () => this.sendMeta(p);
+    p.dc.onopen = () => {
+      this.sendMeta(p);
+      for (const fn of this.openHandlers) fn(p.id);
+    };
     p.dc.onmessage = (e) => {
+      if (typeof e.data !== "string" || e.data.length > APP_MAX + 200) return;
       try {
-        this.handleMeta(p, (JSON.parse(e.data) as { meta: Meta }).meta);
+        const j = JSON.parse(e.data) as { meta?: Meta; app?: { t: string; p: unknown } };
+        if (j.meta) this.handleMeta(p, j.meta);
+        else if (j.app) this.handleApp(p, j.app);
       } catch {}
     };
 
@@ -1102,7 +1262,54 @@ export class Call {
   }
 
   private send(to: string, msg: Msg) {
-    this.signaling?.send(to, msg);
+    this.room?.send(to, msg);
+  }
+
+  // ---------- app messages (hearts, chat, drawing...) ----------
+  onApp(type: AppType, fn: AppHandler) {
+    const set = this.appHandlers.get(type) ?? new Set();
+    set.add(fn);
+    this.appHandlers.set(type, set);
+    return () => void set.delete(fn);
+  }
+  /** Called when the data channel to a friend opens (a good moment to send them state). */
+  onPeerOpen(fn: (id: string) => void) {
+    this.openHandlers.add(fn);
+    return () => void this.openHandlers.delete(fn);
+  }
+  /** Send to everyone (or one friend). Small, rate-limited; returns false if it was dropped. */
+  sendApp(type: AppType, payload: unknown, to?: string): boolean {
+    if (!APP_TYPES.has(type) || this.left) return false;
+    const text = JSON.stringify({ app: { t: type, p: payload } });
+    if (text.length > APP_MAX) return false;
+    const now = Date.now();
+    this.sendTokens = Math.min(200, this.sendTokens + ((now - this.sendTokensAt) / 1000) * 100);
+    this.sendTokensAt = now;
+    if (this.sendTokens < 1) return false;
+    this.sendTokens--;
+    for (const p of this.peers.values()) if ((!to || p.id === to) && p.dc?.readyState === "open") p.dc.send(text);
+    return true;
+  }
+  private handleApp(p: Peer, app: { t: string; p: unknown }) {
+    const now = Date.now();
+    p.tokens = Math.min(200, p.tokens + ((now - p.tokensAt) / 1000) * 100);
+    p.tokensAt = now;
+    if (p.tokens < 1) return; // flooding: drop
+    p.tokens--;
+    if (typeof app?.t !== "string" || !APP_TYPES.has(app.t)) return; // unknown types are ignored
+    const set = this.appHandlers.get(app.t);
+    if (!set) return;
+    if (app.t === "nudge") {
+      if (now - p.lastNudgeAt < 3000) return;
+      p.lastNudgeAt = now;
+    }
+    for (const fn of set) {
+      try {
+        fn(app.p, { id: p.id, name: p.meta?.name ?? p.name });
+      } catch (e) {
+        console.warn("app handler", e);
+      }
+    }
   }
 
   private onMessage(from: string, msg: Msg) {
@@ -1189,6 +1396,13 @@ export class Call {
       hidden: typeof document !== "undefined" && document.visibilityState === "hidden",
       camId: this.camOut.id,
       screenId: this.screenOut.id,
+      tz: (() => {
+        try {
+          return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+        } catch {
+          return "";
+        }
+      })(),
     };
   }
 
