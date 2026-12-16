@@ -83,9 +83,10 @@ create table if not exists public.reelroom_heartbeat (
   seen_at timestamptz not null default now()
 );
 alter table public.reelroom_heartbeat enable row level security;
-create policy "heartbeat read" on public.reelroom_heartbeat for select to anon using (true);
-create policy "heartbeat insert" on public.reelroom_heartbeat for insert to anon with check (true);
-create policy "heartbeat update" on public.reelroom_heartbeat for update to anon using (true) with check (true);
+-- Only one row ("ping") may ever exist: the table never holds a room link.
+create policy "heartbeat read" on public.reelroom_heartbeat for select to anon using (room = 'ping');
+create policy "heartbeat insert" on public.reelroom_heartbeat for insert to anon with check (room = 'ping');
+create policy "heartbeat update" on public.reelroom_heartbeat for update to anon using (room = 'ping') with check (room = 'ping');
 ```
 
 If the project ever pauses anyway, open the Supabase dashboard and click **Restore** (free).
