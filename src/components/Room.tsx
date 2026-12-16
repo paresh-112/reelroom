@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useRouter } from "next/navigation";
 import { Call, type CallView, type PeerView } from "@/lib/call";
 import { canShareScreen } from "@/lib/media";
+import { isAndroidApp } from "@/lib/androidBridge";
 import { Video } from "./Video";
 import { Icon } from "./Icon";
 
@@ -70,7 +71,15 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
   const [panel, setPanel] = useState(false);
   const [copied, setCopied] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const shareSupported = useMemo(() => canShareScreen(), []);
+  const webShare = useMemo(() => canShareScreen(), []);
+  // Inside the Android app the phone itself can share (the website alone can't on Android).
+  const appShare = useMemo(() => !webShare && isAndroidApp(), [webShare]);
+  const shareSupported = webShare || appShare;
+  const isSharing = v.sharing || v.nativeSharing;
+  const startShare = (audioOnly: boolean) => (appShare ? call.startNativeShare(!audioOnly) : call.startShare(audioOnly));
+  const stopShare = () => (v.nativeSharing ? call.stopNativeShare() : call.stopShare());
+  // Real people only: the app's screen-share participant shows on the stage, not as a face.
+  const people = v.peers.filter((p) => !p.screenOnly);
   const left = useRef(false);
 
   // Leave when this screen goes away. Deferred so React's dev-mode double mount doesn't hang up the call.
@@ -110,7 +119,9 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
     }
   }
 
-  const sharer: { name: string; stream: MediaStream | null; audioOnly: boolean } | null = v.sharing
+  const sharer: { name: string; stream: MediaStream | null; audioOnly: boolean; phone?: boolean } | null = v.nativeSharing
+    ? { name: "You", stream: null, audioOnly: !v.nativeVideo, phone: true }
+    : v.sharing
     ? { name: "You", stream: v.localScreen, audioOnly: v.sharingAudioOnly }
     : (() => {
         // Newest share wins (the app also stops older shares).
@@ -120,7 +131,7 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
         return p ? { name: p.name, stream: p.screenStream, audioOnly: p.sharingAudioOnly } : null;
       })();
   // Listen mode or an audio-only share: no video at all, just a card and avatars.
-  const listening = v.listenMode || !!sharer?.audioOnly;
+  const listening = v.listenMode || !!sharer?.audioOnly || !!sharer?.phone;
   const movie = !!sharer && !listening;
   const pageVisible = usePageVisible();
 
@@ -220,7 +231,11 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
           <div className="listen-text">
             <strong>
               {sharer
-                ? sharer.name === "You"
+                ? sharer.phone
+                  ? sharer.audioOnly
+                    ? "📱 You are sharing your phone's sound"
+                    : "📱 You are sharing your phone screen"
+                  : sharer.name === "You"
                   ? sharer.audioOnly
                     ? "🎧 You are sharing audio"
                     : "🎧 You are sharing"
@@ -249,7 +264,7 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
           <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} />
         </>
       ) : (
-        <section className={`tiles n${v.peers.length + 1}`}>
+        <section className={`tiles n${people.length + 1}`}>
           <Tile
             self
             name="You"
@@ -259,10 +274,10 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
             stream={v.localCam}
             mirror={v.facing === "user"}
           />
-          {v.peers.map((p) => (
+          {people.map((p) => (
             <PeerTile key={p.id} p={v.listenMode ? { ...p, camOn: false } : p} />
           ))}
-          {v.peers.length === 0 && (
+          {people.length === 0 && (
             <div className="empty">
               Waiting for friends…
               <button className="ghost" onClick={invite}>
@@ -308,18 +323,18 @@ function InCall({ call, roomId }: { call: Call; roomId: string }) {
         )}
         {shareSupported && (
           <button
-            className={`round ${v.sharing ? "active" : ""}`}
-            onClick={() => (v.sharing ? call.stopShare() : call.startShare())}
-            aria-label={v.sharing ? "Stop sharing" : "Share screen"}
-            title={v.sharing ? "Stop sharing" : "Share screen"}
+            className={`round ${isSharing ? "active" : ""}`}
+            onClick={() => (isSharing ? stopShare() : startShare(false))}
+            aria-label={isSharing ? "Stop sharing" : appShare ? "Share phone screen" : "Share screen"}
+            title={isSharing ? "Stop sharing" : appShare ? "Share phone screen" : "Share screen"}
           >
-            <Icon name={v.sharing ? "stop" : "screen"} />
+            <Icon name={isSharing ? "stop" : "screen"} />
           </button>
         )}
-        {shareSupported && !v.sharing && (
+        {shareSupported && !isSharing && (
           <button
             className="round"
-            onClick={() => call.startShare(true)}
+            onClick={() => startShare(true)}
             aria-label="Share audio only"
             title="Share audio only (podcast, music)"
           >
@@ -488,7 +503,7 @@ function Faces({
     stream: v.localCam,
     mirror: v.facing === "user",
   };
-  const ranked = [...v.peers].sort((a, b) => Number(b.speaking) - Number(a.speaking) || b.lastSpokeAt - a.lastSpokeAt);
+  const ranked = v.peers.filter((p) => !p.screenOnly).sort((a, b) => Number(b.speaking) - Number(a.speaking) || b.lastSpokeAt - a.lastSpokeAt);
   const isMin = (name: string) => layout[name]?.size === "min";
   const isManual = (name: string) => !!layout[name]?.pinned && !isMin(name);
   let autoSlots = 3 - (showMe && !isMin(ME) ? 1 : 0) - ranked.filter((p) => isManual(p.name)).length;
@@ -777,7 +792,7 @@ function Mixer({
         onChange={(x) => call.setReelsVolume(x)}
       />
 
-      {v.peers.map((p) => (
+      {v.peers.filter((p) => !p.screenOnly).map((p) => (
         <Slider
           key={p.id}
           label={`${p.name}’s voice`}

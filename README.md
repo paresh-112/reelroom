@@ -113,6 +113,12 @@ Open <http://localhost:3000>.
 
 On phones, open the link and use **Add to Home Screen** (iPhone) or **Install app** (Android).
 
+## Android app
+
+Phones can't share their screen from a website, so there's a free Android app (APK, no Play Store) that can
+share the phone screen with sound and keeps Listen mode playing with the screen off.
+Friends download it from the site's **/download** page. Full guide: [docs/ANDROID.md](docs/ANDROID.md).
+
 ## Privacy note
 
 Anyone who knows the room code can join. Use a code that's hard to guess.

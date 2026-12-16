@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isAndroidApp } from "@/lib/androidBridge";
 
 function newRoomId() {
   const words = ["reel", "chai", "masti", "vibe", "scroll", "loop", "chill", "yaar"];
@@ -12,6 +13,8 @@ function newRoomId() {
 export default function Home() {
   const router = useRouter();
   const [code, setCode] = useState("");
+  const [inApp, setInApp] = useState(true);
+  useEffect(() => setInApp(isAndroidApp()), []);
 
   return (
     <main className="center">
@@ -35,6 +38,11 @@ export default function Home() {
         <p className="hint">
           Tip: use the same room code every day (for example “our-gang”) and keep it as a home-screen app.
         </p>
+        {!inApp && (
+          <p className="home-links">
+            <a href="/download">📱 Get the Android app (share your phone screen)</a>
+          </p>
+        )}
       </div>
     </main>
   );
