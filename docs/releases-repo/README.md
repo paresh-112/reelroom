@@ -14,10 +14,11 @@ This repository only holds the downloads.
 
 ## Download
 
-**[Download reelroom.apk](https://github.com/paresh-112/reelroom-releases/releases/latest/download/reelroom.apk)** (newest version)
+**[Download reelroom.apk](https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/reelroom.apk)** (newest version)
 
-Each release lists what changed and includes a `.sha256` file. To check a download on a computer, save both
-files in one folder and run `shasum -a 256 -c reelroom.apk.sha256`: it should say `OK`.
+The newest version is always the file above. To check a download on a computer, save it and
+[`reelroom.apk.sha256`](reelroom.apk.sha256) in one folder and run `shasum -a 256 -c reelroom.apk.sha256`: it
+should say `OK`.
 
 ## Requirements
 

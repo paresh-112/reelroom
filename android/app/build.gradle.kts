@@ -20,7 +20,7 @@ val siteUrl = (project.findProperty("reelroomUrl") as String?) ?: ""
 val siteConfigUrl = (project.findProperty("siteConfigUrl") as String?)
     ?: "https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/site.json"
 val updateUrl = (project.findProperty("updateUrl") as String?)
-    ?: "https://github.com/paresh-112/reelroom-releases/releases/latest/download/version.json"
+    ?: "https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/version.json"
 
 android {
     namespace = "app.reelroom"

@@ -16,8 +16,8 @@ website is hosted separately.
    `reelroom-releases` (empty). Copy `docs/releases-repo/README.md` and `SECURITY.md` into it, replace
    `{{SITE_URL}}` in the README with your Vercel address, and turn on **Settings › Code security › Private
    vulnerability reporting**.
-2. **GitHub CLI as the owner.** Run `gh auth login` and choose the paresh-112 account (the work account can't
-   publish to it). `scripts/publish-release.sh` refuses to run under any other account.
+2. **Nothing to log in to.** The app files are published by pushing them to that repo over your personal SSH key
+   (the `github-personal` host), as `scripts/publish-downloads.sh` does. No GitHub CLI login or token is needed.
 3. **Supabase** (free): create a project, copy the URL and the anon key. Optional: run the SQL in the README.
 4. **Vercel** (free Hobby plan, no card):
    - *Add New › Project › Import* `paresh-112/reelroom` (allow the Vercel GitHub app on that one repo).
@@ -46,9 +46,11 @@ later without a new app version. Until `site.json` is published, the app shows "
 
 1. Raise `versionCode` by one (and pick a `versionName`).
 2. `scripts/build-apk.sh <versionName> <versionCode> "" "" "what's new"` (leave the site address empty).
-3. Publish the release: on github.com/paresh-112/reelroom-releases, **Releases › Draft a new release**, attach
-   `dist/reelroom.apk`, `reelroom.apk.sha256` and `version.json`. (Or `scripts/publish-release.sh`.)
-   Friends' apps show **Update** by themselves, and the site's **Download** button points at `releases/latest`.
+3. `scripts/publish-downloads.sh` pushes `reelroom.apk`, `reelroom.apk.sha256` and `version.json` to the `main`
+   branch of `reelroom-releases`. Friends' apps show **Update** by themselves, and the site's **Download** button
+   points at `https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/reelroom.apk`.
+   (Each version adds about 19 MB to that repo's history; that is fine for years of releases. If you prefer GitHub
+   Releases, attach the same three files to a release and set `NEXT_PUBLIC_APK_URL` in Vercel.)
 4. Delete the local copies: `rm -rf dist`.
 
 ### After the website is deployed (once, and again if the address ever changes)
