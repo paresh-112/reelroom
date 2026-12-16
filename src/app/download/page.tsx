@@ -5,9 +5,9 @@ export const metadata: Metadata = {
   description: "Free Android app: share your phone screen and sound with friends.",
 };
 
-// Where the APK lives. Default: the latest public GitHub release. Override with NEXT_PUBLIC_APK_URL.
+// Where the APK lives: a file in the public releases repo. Override with NEXT_PUBLIC_APK_URL.
 const APK_URL =
-  process.env.NEXT_PUBLIC_APK_URL || "https://github.com/paresh-112/reelroom-releases/releases/latest/download/reelroom.apk";
+  process.env.NEXT_PUBLIC_APK_URL || "https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/reelroom.apk";
 
 export default function DownloadPage() {
   return (

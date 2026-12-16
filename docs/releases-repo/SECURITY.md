@@ -8,8 +8,8 @@ of your download), what happens and how to make it happen. You'll get an answer 
 
 ## Supported versions
 
-Only the newest release gets security fixes. Update from
-[the latest release](https://github.com/paresh-112/reelroom-releases/releases/latest).
+Only the newest version gets security fixes. The app offers **Update** by itself; the newest file is always at
+[reelroom.apk](https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/reelroom.apk).
 
 ## How rooms are protected
 
