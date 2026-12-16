@@ -23,6 +23,15 @@ and each person controls the sound mix (reels volume, each friend's voice, their
 - Installable as a phone app (Add to Home Screen / Install app)
 - Automatic reconnect when the network changes (Wi-Fi ↔ mobile data)
 
+## Strikes and animations
+
+Playful, private, peer-to-peer: send a 3D-style **Mukka (punch)**, heart, kiss, hug, rose, splat, slap, bonk, water balloon or blown kiss and it
+flies to your partner's face and lands on it, wherever that face is (grid tile, floating bubble in movie mode, even after dragging, maximising or minimising it).
+Tap the 💗 button for the tray, tap a face to throw at it, or drag an emoji onto a face. Press and hold 💗 together to **touch hearts**.
+More → **Animations** has a rain of hearts, rose petals, confetti, fireworks, a shooting star to wish on, a "missing you" ripple, paper-plane love notes (60 letters) and face stickers.
+Comfort first: **Playful hits** can be turned off (they arrive as a gentle heart), effects can be muted per person, and there are an effects-sound switch and a calm (reduced motion) mode.
+How it works and how to add a new throwable: [docs/ANIMATIONS.md](docs/ANIMATIONS.md).
+
 ## Important limit: who can share the screen
 
 Phone browsers (Chrome on Android, Safari on iPhone) **cannot share their screen from a website**.
@@ -175,7 +184,9 @@ src/lib/crypto.ts           WebCrypto helpers: identities, signatures, AES-GCM, 
 src/lib/secure.ts           Room security: knock, admit, rekey, remove, encrypted signaling
 src/lib/draw.ts             Drawing store (movie doodles + doodle board)
 src/lib/cards.ts            Question decks
-src/components/Extras.tsx   Hearts, nudge, cards, goodnight, chat, memory photo, host panels
+src/components/Extras.tsx   Floating hearts, nudge, cards, goodnight, chat, memory photo, host panels
+src/components/Strikes.tsx  Strikes tray, overlay layer, send/receive, touch together (see docs/ANIMATIONS.md)
+src/lib/strikes*.ts         Strike kinds + limits (strikes), drawing toolbox (strikeKit), effect registry (strikeEffects)
 src/components/Draw.tsx     Drawing canvas and tools
 src/lib/media.ts            Capture settings and bitrates
 ```
