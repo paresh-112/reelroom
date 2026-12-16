@@ -39,14 +39,29 @@ other secret in a `NEXT_PUBLIC_*` variable.
 
 ## Android release (about 5 minutes)
 
+The app does **not** have the website address built in. At launch it reads `site.json` from the public releases
+repo (`https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/site.json`) and remembers the last
+good address for offline starts. So the app can be released before the website exists, and the website can move
+later without a new app version. Until `site.json` is published, the app shows "ReelRoom isn't ready yet".
+
 1. Raise `versionCode` by one (and pick a `versionName`).
-2. `scripts/build-apk.sh <versionName> <versionCode> https://<your-site> <updateUrl> "what's new"`
-   (the default update URL already points at `reelroom-releases`).
-3. Install it once on a phone you own and check it opens a room.
-4. `scripts/publish-release.sh <versionName> "what's new"` uploads the APK, `.sha256` and `version.json` as a
-   GitHub Release. Friends' apps show **Update** by themselves, and the site's **Download** button points at
-   `releases/latest`.
-5. Delete the local copies: `rm -rf dist`.
+2. `scripts/build-apk.sh <versionName> <versionCode> "" "" "what's new"` (leave the site address empty).
+3. Publish the release: on github.com/paresh-112/reelroom-releases, **Releases › Draft a new release**, attach
+   `dist/reelroom.apk`, `reelroom.apk.sha256` and `version.json`. (Or `scripts/publish-release.sh`.)
+   Friends' apps show **Update** by themselves, and the site's **Download** button points at `releases/latest`.
+4. Delete the local copies: `rm -rf dist`.
+
+### After the website is deployed (once, and again if the address ever changes)
+
+Add `site.json` to the **main** branch of `reelroom-releases` with your address (see
+`docs/releases-repo/site.json.example`):
+
+```json
+{ "siteUrl": "https://your-site.vercel.app" }
+```
+
+Only `https://` addresses are accepted, with no path. Apps pick it up the next time they start (GitHub caches
+the file for about 5 minutes). The address is public by nature; it is just where the website lives.
 
 ## What is and isn't exposed
 
