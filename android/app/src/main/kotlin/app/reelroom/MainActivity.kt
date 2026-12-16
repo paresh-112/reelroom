@@ -27,7 +27,10 @@ import org.json.JSONObject
 /** The ReelRoom website in a WebView, plus the native extras the website can't do on Android. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private lateinit var siteUrl: String
+    /** Address of the website: your own override, else the one from site.json, else the build's fallback. */
+    private var siteUrl: String = ""
+    private var pendingLink: Uri? = null
+    private var loadFailed = false
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingShare: JSONObject? = null
 
@@ -56,7 +59,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        siteUrl = prefs.getString("siteUrl", null) ?: BuildConfig.SITE_URL
+        siteUrl = prefs.getString("siteUrl", null) ?: prefs.getString("remoteSiteUrl", null) ?: BuildConfig.SITE_URL
+        pendingLink = intent?.data
 
         web = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -75,7 +79,11 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) showSettings("Couldn't open $siteUrl (${error.description}).")
+                    if (request.isForMainFrame) {
+                        loadFailed = true
+                        refreshSiteAddress() // the website may have moved: try the newest address first
+                        showSettings("Couldn't open $siteUrl (${error.description}).")
+                    }
                 }
             }
             webChromeClient = object : WebChromeClient() {
@@ -97,8 +105,50 @@ class MainActivity : ComponentActivity() {
             askPermissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
 
-        web.loadUrl(intent?.data?.takeIf { sameSite(it) }?.toString() ?: siteUrl)
+        if (siteUrl.isNotEmpty()) openSite(siteUrl) // known address: open at once, refresh it in the background
+        refreshSiteAddress()
         updater.check()
+    }
+
+    // ------------------------------------------------------------------ website address
+
+    private fun hasManualAddress() = prefs.getString("siteUrl", null) != null
+
+    private fun openSite(url: String) {
+        siteUrl = url
+        loadFailed = false
+        val link = pendingLink?.takeIf { sameSite(it) }
+        pendingLink = null
+        web.loadUrl(link?.toString() ?: url)
+    }
+
+    /** Reads the current address from site.json. Used for the next start, or now if there's nothing to show yet. */
+    private fun refreshSiteAddress() {
+        if (hasManualAddress()) return // an address you typed yourself always wins
+        Thread {
+            val fresh = SiteConfig.fetch()
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (fresh != null) {
+                    prefs.edit().putString("remoteSiteUrl", fresh).apply()
+                    if (siteUrl.isEmpty() || (loadFailed && fresh != siteUrl)) openSite(fresh)
+                } else if (siteUrl.isEmpty()) {
+                    showNotReady()
+                }
+            }
+        }.start()
+    }
+
+    private fun showNotReady() {
+        if (isFinishing) return
+        AlertDialog.Builder(this)
+            .setTitle("ReelRoom isn't ready yet")
+            .setMessage("The ReelRoom website address hasn't been published yet, or you're offline. Try again in a moment.")
+            .setCancelable(false)
+            .setPositiveButton("Try again") { _, _ -> refreshSiteAddress() }
+            .setNeutralButton("Enter address") { _, _ -> showSettings() }
+            .setNegativeButton("Close") { _, _ -> finish() }
+            .show()
     }
 
     override fun onResume() {
@@ -109,6 +159,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.data?.takeIf { sameSite(it) }?.let { web.loadUrl(it.toString()) }
+            ?: run { pendingLink = intent.data }
     }
 
     override fun onDestroy() {
@@ -184,14 +235,22 @@ class MainActivity : ComponentActivity() {
         val input = EditText(this).apply { setText(siteUrl); setSingleLine() }
         AlertDialog.Builder(this)
             .setTitle("ReelRoom website")
-            .setMessage((message?.let { "$it\n\n" } ?: "") + "Address of your ReelRoom website:")
+            .setMessage((message?.let { "$it\n\n" } ?: "") + "Address of your ReelRoom website (leave empty to use the automatic address):")
             .setView(input)
             .setPositiveButton("Open") { _, _ ->
-                val url = input.text.toString().trim().trimEnd('/')
-                if (url.startsWith("https://") || url.startsWith("http://localhost") || url.startsWith("http://10.0.2.2")) {
-                    siteUrl = url
-                    prefs.edit().putString("siteUrl", url).apply()
-                    web.loadUrl(url)
+                val typed = input.text.toString().trim()
+                if (typed.isEmpty()) {
+                    // Empty: go back to the automatic address.
+                    prefs.edit().remove("siteUrl").apply()
+                    siteUrl = prefs.getString("remoteSiteUrl", null) ?: BuildConfig.SITE_URL
+                    if (siteUrl.isNotEmpty()) openSite(siteUrl)
+                    refreshSiteAddress()
+                } else {
+                    val url = SiteConfig.validate(typed)
+                    if (url != null) {
+                        prefs.edit().putString("siteUrl", url).apply()
+                        openSite(url)
+                    }
                 }
             }
             .setNeutralButton("Check for updates") { _, _ -> updater.check(manual = true) }

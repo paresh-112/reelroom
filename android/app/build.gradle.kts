@@ -14,7 +14,11 @@ val keystoreProps = Properties().apply {
 }
 
 // Website the app opens, and where it checks for updates. Override with -PreelroomUrl=... -PupdateUrl=...
-val siteUrl = (project.findProperty("reelroomUrl") as String?) ?: "http://localhost:3123"
+// Optional fallback address (local testing). Releases leave it empty: the address comes from site.json instead.
+val siteUrl = (project.findProperty("reelroomUrl") as String?) ?: ""
+// Tiny file in the public releases repo with {"siteUrl": "https://..."}, read when the app starts.
+val siteConfigUrl = (project.findProperty("siteConfigUrl") as String?)
+    ?: "https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/site.json"
 val updateUrl = (project.findProperty("updateUrl") as String?)
     ?: "https://github.com/paresh-112/reelroom-releases/releases/latest/download/version.json"
 
@@ -29,6 +33,7 @@ android {
         versionCode = ((project.findProperty("versionCode") as String?) ?: "1").toInt()
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
         buildConfigField("String", "SITE_URL", "\"$siteUrl\"")
+        buildConfigField("String", "SITE_CONFIG_URL", "\"$siteConfigUrl\"")
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
