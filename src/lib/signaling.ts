@@ -7,7 +7,22 @@ import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
  * Video and audio never go through it: they flow directly between phones/laptops (or via TURN).
  */
 
-export type PeerInfo = { id: string; name: string };
+export type Rec = Record<string, unknown>;
+
+export type PeerInfo = {
+  id: string;
+  name: string;
+  /** Raw presence payloads of this participant (usually one). Untrusted until the security layer verifies them. */
+  metas?: Rec[];
+  /** Set by the security layer: this is the room host (signature checked). */
+  host?: boolean;
+  /** The Android app's screen-share participant (no camera/mic, just the shared screen). */
+  screenOnly?: boolean;
+  /** For screenOnly: the participant whose phone is sharing. */
+  owner?: string;
+};
+
+export type SelfInfo = { id: string; data: Rec };
 
 export type SignalHandlers = {
   /** Full list of other people currently in the room (called on every change). */
@@ -22,12 +37,14 @@ export interface Signaling {
   readonly kind: "supabase" | "local";
   join(): Promise<void>;
   send(to: string, data: unknown): void;
+  /** Replace what everyone sees about us (Supabase: track again; local: next heartbeat). */
+  updatePresence(payload: Rec): void;
   leave(): void;
 }
 
 type Envelope = { from: string; to: string; data: unknown };
 
-export function createSignaling(roomId: string, self: PeerInfo, handlers: SignalHandlers): Signaling {
+export function createSignaling(roomId: string, self: SelfInfo, handlers: SignalHandlers): Signaling {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (url && key) return new SupabaseSignaling(url, key, roomId, self, handlers);
@@ -44,7 +61,7 @@ class SupabaseSignaling implements Signaling {
     url: string,
     key: string,
     private roomId: string,
-    private self: PeerInfo,
+    private self: SelfInfo,
     private handlers: SignalHandlers,
   ) {
     this.client = createClient(url, key, {
@@ -60,11 +77,12 @@ class SupabaseSignaling implements Signaling {
     this.channel = channel;
 
     channel.on("presence", { event: "sync" }, () => {
-      const state = channel.presenceState<{ name: string }>();
+      const state = channel.presenceState<Rec>();
       const peers: PeerInfo[] = [];
       for (const [id, metas] of Object.entries(state)) {
         if (id === this.self.id) continue;
-        peers.push({ id, name: metas[0]?.name ?? "Friend" });
+        const m = metas[0];
+        peers.push({ id, name: String(m?.name ?? "Friend"), metas, screenOnly: !!m?.screenOnly, owner: m?.owner as string | undefined });
       }
       this.handlers.onPeers(peers);
     });
@@ -79,7 +97,8 @@ class SupabaseSignaling implements Signaling {
       channel.subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           this.handlers.onStatus?.(true);
-          await channel.track({ name: this.self.name });
+          await channel.track(this.self.data);
+          this.heartbeat();
           if (!resolved) {
             resolved = true;
             resolve();
@@ -92,9 +111,25 @@ class SupabaseSignaling implements Signaling {
     });
   }
 
+  /**
+   * Free Supabase projects pause after a week without database activity, and Realtime alone may not
+   * count. One tiny write per join keeps the project awake. Needs the table from README (optional).
+   */
+  private heartbeat() {
+    void this.client
+      .from("reelroom_heartbeat")
+      .upsert({ room: this.roomId, seen_at: new Date().toISOString() })
+      .then(() => {}, () => {});
+  }
+
   send(to: string, data: unknown) {
     const payload: Envelope = { from: this.self.id, to, data };
     void this.channel?.send({ type: "broadcast", event: "signal", payload });
+  }
+
+  updatePresence(payload: Rec) {
+    this.self.data = payload;
+    void this.channel?.track(payload);
   }
 
   leave() {
@@ -110,12 +145,12 @@ class SupabaseSignaling implements Signaling {
 class LocalSignaling implements Signaling {
   readonly kind = "local" as const;
   private bc: BroadcastChannel | null = null;
-  private seen = new Map<string, { name: string; at: number }>();
+  private seen = new Map<string, { data: Rec; json: string; at: number }>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private roomId: string,
-    private self: PeerInfo,
+    private self: SelfInfo,
     private handlers: SignalHandlers,
   ) {}
 
@@ -124,15 +159,16 @@ class LocalSignaling implements Signaling {
     this.bc = bc;
     bc.onmessage = (ev) => {
       const m = ev.data as
-        | { t: "here"; id: string; name: string }
+        | { t: "here"; id: string; data: Rec }
         | { t: "bye"; id: string }
         | { t: "sig"; from: string; to: string; data: unknown };
       if (m.t === "here" && m.id !== this.self.id) {
-        const isNew = !this.seen.has(m.id);
-        this.seen.set(m.id, { name: m.name, at: Date.now() });
-        if (isNew) {
+        const old = this.seen.get(m.id);
+        const json = JSON.stringify(m.data);
+        this.seen.set(m.id, { data: m.data, json, at: Date.now() });
+        if (!old || old.json !== json) {
           this.emit();
-          this.ping(); // let the newcomer see us straight away
+          if (!old) this.ping(); // let the newcomer see us straight away
         }
       } else if (m.t === "bye") {
         if (this.seen.delete(m.id)) this.emit();
@@ -157,11 +193,16 @@ class LocalSignaling implements Signaling {
   }
 
   private ping() {
-    this.bc?.postMessage({ t: "here", id: this.self.id, name: this.self.name });
+    this.bc?.postMessage({ t: "here", id: this.self.id, data: this.self.data });
+  }
+
+  updatePresence(payload: Rec) {
+    this.self.data = payload;
+    this.ping();
   }
 
   private emit() {
-    this.handlers.onPeers([...this.seen].map(([id, v]) => ({ id, name: v.name })));
+    this.handlers.onPeers([...this.seen].map(([id, v]) => ({ id, name: String(v.data.name ?? "Friend"), metas: [v.data] })));
   }
 
   send(to: string, data: unknown) {
