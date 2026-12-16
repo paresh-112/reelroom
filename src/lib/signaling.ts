@@ -7,7 +7,14 @@ import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
  * Video and audio never go through it: they flow directly between phones/laptops (or via TURN).
  */
 
-export type PeerInfo = { id: string; name: string };
+export type PeerInfo = {
+  id: string;
+  name: string;
+  /** The Android app's screen-share participant (no camera/mic, just the shared screen). */
+  screenOnly?: boolean;
+  /** For screenOnly: the participant whose phone is sharing. */
+  owner?: string;
+};
 
 export type SignalHandlers = {
   /** Full list of other people currently in the room (called on every change). */
@@ -60,11 +67,12 @@ class SupabaseSignaling implements Signaling {
     this.channel = channel;
 
     channel.on("presence", { event: "sync" }, () => {
-      const state = channel.presenceState<{ name: string }>();
+      const state = channel.presenceState<{ name: string; screenOnly?: boolean; owner?: string }>();
       const peers: PeerInfo[] = [];
       for (const [id, metas] of Object.entries(state)) {
         if (id === this.self.id) continue;
-        peers.push({ id, name: metas[0]?.name ?? "Friend" });
+        const m = metas[0];
+        peers.push({ id, name: m?.name ?? "Friend", screenOnly: !!m?.screenOnly, owner: m?.owner });
       }
       this.handlers.onPeers(peers);
     });

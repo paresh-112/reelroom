@@ -1,6 +1,7 @@
 "use client";
 
 import { createSignaling, type PeerInfo, type Signaling } from "./signaling";
+import { android, isAndroidApp, type AndroidEvent } from "./androidBridge";
 import {
   AUDIO_BITRATE,
   DEFAULT_ICE,
@@ -51,6 +52,8 @@ export type PeerView = {
   shareAt: number;
   sharingAudioOnly: boolean;
   interrupted: boolean;
+  /** The Android app's screen-share participant: show its screen, but no face tile. */
+  screenOnly: boolean;
   speaking: boolean;
   lastSpokeAt: number;
   voiceVolume: number;
@@ -71,6 +74,8 @@ export type CallView = {
   sharing: boolean;
   sharingAudioOnly: boolean;
   listenMode: boolean; // audio only, keeps playing with the screen off
+  nativeSharing: boolean; // the Android app is sharing this phone's screen/sound
+  nativeVideo: boolean; // ...with video (false: sound only)
   listenPaused: boolean; // shared audio muted locally (lock-screen pause)
   facing: "user" | "environment";
   quality: Quality;
@@ -106,6 +111,7 @@ class Peer {
   speaking = false;
   lastVoiceAt = 0;
   relayed = false;
+  screenOnly = false; // Android app screen-share participant
   gotFirstRemote = false; // polite side waits for the first offer, which avoids start-up glare
   lastResetAt = 0;
   disconnectedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -201,6 +207,8 @@ export class Call {
       sharingAudioOnly: false,
       listenMode: false,
       listenPaused: false,
+      nativeSharing: false,
+      nativeVideo: false,
       micOn: false,
       sharing: false,
       facing: "user",
@@ -239,6 +247,7 @@ export class Call {
       shareAt: m?.shareAt ?? 0,
       sharingAudioOnly: !!m?.sharingAudioOnly,
       interrupted: !!m?.interrupted,
+      screenOnly: p.screenOnly,
       speaking: p.speaking,
       lastSpokeAt: p.lastVoiceAt,
       voiceVolume: p.voiceVolume,
@@ -285,6 +294,11 @@ export class Call {
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("pagehide", this.onPageHide);
     navigator.mediaDevices?.addEventListener?.("devicechange", this.onDeviceChange);
+    if (isAndroidApp()) {
+      // Keeps the app running in the background (screen off, sharing) while we're in this room.
+      android.setInRoom(true);
+      this.offAndroid = android.onEvent((e) => this.onAndroidEvent(e));
+    }
     this.loop = setInterval(() => this.tick(), 200);
     (window as unknown as { __reelroom?: Call }).__reelroom = this; // for debugging in the browser console
     void this.keepAwake();
@@ -292,6 +306,12 @@ export class Call {
 
   leave() {
     this.left = true;
+    if (this.offAndroid) {
+      if (this.view.nativeSharing) android.stopShare();
+      android.setInRoom(false);
+      this.offAndroid();
+      this.offAndroid = null;
+    }
     if (this.recoverTimer) clearTimeout(this.recoverTimer);
     this.recoverTimer = null;
     if (this.ctx) this.ctx.onstatechange = null;
@@ -317,6 +337,53 @@ export class Call {
   }
 
   private onPageHide = () => this.signaling?.leave();
+
+  // ---------- Android app: share this phone's screen and sound ----------
+  private offAndroid: (() => void) | null = null;
+
+  /** Only inside the Android app: it joins the room as "<name>'s phone" and sends the screen + app sound. */
+  startNativeShare(withVideo: boolean) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !anonKey) {
+      this.emit({ error: "Sharing from the phone needs the online room (Supabase keys aren't set up)." });
+      return;
+    }
+    android.startShare({
+      roomId: this.roomId,
+      name: this.name,
+      ownerId: this.selfId,
+      withVideo,
+      supabaseUrl,
+      anonKey,
+      iceServers: this.iceServers,
+    });
+  }
+
+  stopNativeShare() {
+    android.stopShare();
+  }
+
+  private onAndroidEvent(e: AndroidEvent) {
+    switch (e.type) {
+      case "started":
+        this.emit({ nativeSharing: true, nativeVideo: e.withVideo !== false, error: null });
+        break;
+      case "stopped":
+        this.emit({ nativeSharing: false });
+        break;
+      case "replaced":
+        this.emit({ nativeSharing: false, error: `${String(e.by || "A friend")} started sharing, so your share stopped.` });
+        break;
+      case "error":
+        this.emit({ nativeSharing: false, error: String(e.message || "Couldn't share the phone screen") });
+        break;
+      case "leave": // "Leave" tapped in the notification
+        this.leave();
+        window.location.href = "/";
+        break;
+    }
+  }
 
   private onVisibility = () => {
     const visible = document.visibilityState === "visible";
@@ -884,12 +951,14 @@ export class Call {
   }
 
   // ---------- peers ----------
-  private onPeers(list: PeerInfo[]) {
+  private onPeers(all: PeerInfo[]) {
+    // My own phone's screen-share participant: no need to receive my own screen back.
+    const list = all.filter((p) => !(p.screenOnly && p.owner === this.selfId));
     const ids = new Set(list.map((p) => p.id));
     for (const info of list) {
-      const p = this.peers.get(info.id);
-      if (p) p.name = info.name;
-      else this.addPeer(info.id, info.name);
+      const peer = this.peers.get(info.id) ?? this.addPeer(info.id, info.name);
+      peer.name = info.name;
+      peer.screenOnly = !!info.screenOnly;
     }
     for (const [id, p] of this.peers) {
       if (!ids.has(id)) {
