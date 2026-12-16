@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 VERSION_NAME=${1:?versionName, e.g. 0.1.0}
 VERSION_CODE=${2:?versionCode, e.g. 1}
 SITE_URL=${3:-}
-UPDATE_URL=${4:-https://github.com/paresh-112/reelroom-releases/releases/latest/download/version.json}
+UPDATE_URL=${4:-https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/version.json}
 NOTES=${5:-}
 export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}
 (cd android && ./gradlew -q :app:assembleRelease \
