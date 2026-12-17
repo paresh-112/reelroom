@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { isAndroidApp } from "@/lib/androidBridge";
 import { Icon } from "@/components/Icon";
+import { ANDROID_APP_ON } from "@/lib/features";
 import { hasCrypto, loadIdentity, lsGet, lsSet, makeRoomId, parseRoomId } from "@/lib/crypto";
 
 const WORDS = ["reel", "chai", "masti", "vibe", "scroll", "loop", "chill", "yaar", "cozy", "nest"];
@@ -142,7 +143,7 @@ export default function Home() {
         <p className="hint privacy">
           <Icon name="lock" size={14} /> Only people with your link can knock, and you decide who comes in.
         </p>
-        {!inApp && (
+        {ANDROID_APP_ON && !inApp && (
           <p className="home-links">
             <a href="/download">Get the Android app to share your phone screen</a>
           </p>

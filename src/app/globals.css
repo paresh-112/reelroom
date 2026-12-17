@@ -730,3 +730,6 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
 .toggle { white-space: nowrap; padding: 12px 10px; font-size: 15px; min-width: 0; }
 .toggle svg { flex: 0 0 auto; }
 @media (max-width: 360px) { .toggle { font-size: 14px; gap: 6px; } }
+
+/* share button on phones: shown dimmed, a tap explains how to share from a laptop */
+.round.unavailable { opacity: 0.45; }
