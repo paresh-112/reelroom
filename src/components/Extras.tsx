@@ -505,7 +505,13 @@ export function KnockBanner({ call, v }: { call: Call; v: CallView }) {
     <div className="knocks" role="alert">
       {list.map((k) => (
         <div className="knock" key={k.key}>
-          <span className="knock-name">💌 {k.name} wants to join</span>
+          <div className="knock-head">
+            <span className="knock-avatar" aria-hidden="true">{(k.name || "?").slice(0, 1).toUpperCase()}</span>
+            <span className="knock-name">
+              <b>{k.name}</b> wants to join
+              <small>At the door now</small>
+            </span>
+          </div>
           <label className="switch small">
             <input type="checkbox" checked={rem[k.key] ?? true} onChange={(e) => setRem({ ...rem, [k.key]: e.target.checked })} />
             <span>Remember this person</span>

@@ -13,6 +13,8 @@ import { lsDel, lsGet, lsSet, type Identity } from "./crypto";
  */
 
 export const MAX_PEOPLE = 4;
+/** Couple rooms are for two: the host and one partner (the Android phone-share participant doesn't count). */
+export const MAX_COUPLE = 2;
 const GRACE_MS = 30_000;
 const PLAIN = new Set(["sdp", "ice", "meta", "reset"]);
 
@@ -93,6 +95,8 @@ export class SecureRoom {
     readonly role: "host" | "guest",
     private ident: Identity,
     private h: SecureHandlers,
+    /** Most people in the room, host included. The host enforces it when admitting. */
+    private maxPeople = MAX_PEOPLE,
   ) {
     this.rec = loadHostRec(roomId);
     this.fp = C.parseRoomId(roomId)?.fp ?? "";
@@ -321,7 +325,7 @@ export class SecureRoom {
         continue;
       }
       if (this.rec.banned[k.id]) await this.deny(k, "removed");
-      else if (people >= MAX_PEOPLE) await this.deny(k, "full");
+      else if (people >= this.maxPeople) await this.deny(k, "full");
       else if (this.rec.trusted[k.id]) {
         people++;
         await this.admitKnock(k);
@@ -368,7 +372,7 @@ export class SecureRoom {
       if (this.role !== "host" || !k) return;
       const d = this.decided.get(key);
       if (d && d.ek === k.ek) return;
-      if (1 + this.peopleCount() >= MAX_PEOPLE) await this.deny(k, "full");
+      if (1 + this.peopleCount() >= this.maxPeople) await this.deny(k, "full");
       else {
         if (remember) {
           this.rec.trusted[k.id] = k.name;
