@@ -31,11 +31,12 @@ import {
   useToasts,
 } from "./Extras";
 import { AnimPanel, FxSettings, StrikeLayer, StrikeNotes, StrikeTray, useStrikes } from "./Strikes";
+import { useWatch, WatchSheet, WatchStage } from "./Watch";
 import { LEGACY_FX } from "@/lib/strikes";
 
 export type Theme = "couple" | "friends";
 type Boot = { kind: "insecure" } | { kind: "ready"; role: "host" | "guest"; ident: Identity; theme: Theme };
-type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo" | "tray" | "anim" | "fx";
+type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo" | "tray" | "anim" | "fx" | "watch";
 
 const themeClass = (t: Theme) => (t === "couple" ? "theme-couple" : "");
 
@@ -336,6 +337,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   // Listen mode or an audio-only share: no video at all, just a card and avatars.
   const listening = v.listenMode || !!sharer?.audioOnly || !!sharer?.phone;
   const movie = !!sharer && !listening;
+  // "Watch a link together": everyone plays the same YouTube video in sync; a screen share takes priority.
+  const watch = useWatch(call, v.selfId, call.displayName, toasts.push);
+  const watching = !sharer && watch.state.queue.length > 0;
+  /** Full-screen video with floating faces: a screen share or a shared link. */
+  const theater = movie || watching;
+  const watchVolume = Math.min(100, v.reelsVolume * 100 * (v.duck && v.peers.some((p) => p.speaking) ? 0.3 : 1));
   const pageVisible = usePageVisible();
 
   // ---- the small features ----
@@ -403,7 +410,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   const poke = () => {
     setChrome(true);
     if (idle.current) clearTimeout(idle.current);
-    if (movie && panel === null && !drawOn) idle.current = setTimeout(() => setChrome(false), 3000);
+    if (theater && panel === null && !drawOn) idle.current = setTimeout(() => setChrome(false), 3000);
   };
   useEffect(() => {
     poke();
@@ -411,7 +418,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
       if (idle.current) clearTimeout(idle.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [movie, panel, drawOn]);
+  }, [theater, panel, drawOn]);
 
   const [showMe, setShowMe] = useStored<boolean>("showMe", true);
   const [duoSwap, setDuoSwap] = useState(false);
@@ -451,12 +458,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   return (
     <main
       ref={rootRef}
-      className={`call ${themeClass(theme)} ${movie ? "movie" : ""} ${movie && !chrome ? "chrome-hidden" : ""} ${pageVisible ? "" : "hidden-page"}`}
-      onPointerMove={movie ? poke : undefined}
-      onPointerDown={movie ? poke : undefined}
-      onKeyDown={movie ? poke : undefined}
+      className={`call ${themeClass(theme)} ${theater ? "movie" : ""} ${theater && !chrome ? "chrome-hidden" : ""} ${pageVisible ? "" : "hidden-page"}`}
+      onPointerMove={theater ? poke : undefined}
+      onPointerDown={theater ? poke : undefined}
+      onKeyDown={theater ? poke : undefined}
     >
-      {showHearts && !movie && <FloatingHearts paused={!pageVisible} />}
+      {showHearts && !theater && <FloatingHearts paused={!pageVisible} />}
       <header className="topbar">
         <span className="room-id">
           <span className={`dot ${v.online ? "ok" : ""}`} title={v.online ? "Online" : "Reconnecting"} />
@@ -466,6 +473,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           {isHost && <span className="badge host">Host</span>}
         </span>
         {movie && <span className="badge">{sharer!.name === "You" ? "You are sharing" : `${sharer!.name} is sharing`}</span>}
+        {watching && <span className="badge">Watching together</span>}
         {v.signaling === "local" && <span className="badge warn">Test mode: same browser only</span>}
         <button className="ghost people-btn" onClick={() => toggle("people")} aria-label="People">
           <Icon name="people" size={18} /> {people.length + 1}
@@ -544,7 +552,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Video stream={sharer!.stream} fit="contain" className="stage-video" />
           </section>
           {store && <DrawCanvas store={store} layer="m" active={drawOn} pen={pen} className="draw-overlay" />}
-          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} />
+          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
           {drawOn && store && (
             <div className="draw-dock">
               <DrawBar
@@ -561,6 +569,11 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
               />
             </div>
           )}
+        </>
+      ) : watching ? (
+        <>
+          <WatchStage w={watch} volume={watchVolume} onTap={poke} />
+          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
         </>
       ) : (
         <section
@@ -618,6 +631,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           onClose={() => setPanel(null)}
         />
       )}
+      {panel === "watch" && <WatchSheet w={watch} onClose={() => setPanel(null)} />}
       {panel === "more" && (
         <MoreMenu
           v={v}
@@ -742,13 +756,14 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
         )}
         {!shareSupported && (
           // Phone browsers can't share their screen: say how to do it instead of hiding the option.
+          // ...but they can watch a YouTube link together.
           <button
-            className="round unavailable"
-            onClick={() => toasts.push("To share reels, open this room on a laptop in Chrome or Edge")}
-            aria-label="Share screen (not available on this phone)"
-            title="Share screen from a laptop in Chrome or Edge"
+            className={`round ${panel === "watch" ? "active" : ""}`}
+            onClick={() => toggle("watch")}
+            aria-label="Watch a link together"
+            title="Watch a YouTube or Shorts link together"
           >
-            <Icon name="screen" />
+            <Icon name="tv" />
           </button>
         )}
         <span className="sep" aria-hidden="true" />
@@ -843,6 +858,7 @@ function MoreMenu(p: {
       </div>
       {p.sendingTo && <p className="hint">Sending to {p.sendingTo}. Change it in the 💗 tray.</p>}
       <div className="more-grid">
+        {item("📺", "Watch a link", () => p.go("watch"))}
         {item("💗", "Thinking of you", p.onNudge)}
         {visual && item("💥", "Strikes", () => p.go("tray"))}
         {visual && item("✨", "Animations", () => p.go("anim"))}
@@ -893,7 +909,7 @@ function useStored<T extends string | boolean>(key: string, initial: T): [T, (v:
 
 // ---------------------------------------------------------------- movie mode faces
 
-type FaceSize = "min" | "normal" | "max" | "custom";
+type FaceSize = "min" | "small" | "normal" | "max" | "custom";
 type FaceItem = { x?: number; y?: number; size: FaceSize; w?: number; pinned?: boolean };
 type FaceLayout = Record<string, FaceItem>;
 const ME = "__me";
@@ -954,6 +970,7 @@ function faceWidth(item: FaceItem, vp: { w: number; h: number }, self: boolean) 
   void self;
   const maxW = Math.min(vp.w * 0.4, vp.h * 0.7 * 0.75); // still floats; keeps 3:4 inside the screen
   if (item.size === "max") return Math.max(normal, maxW);
+  if (item.size === "small") return Math.max(72, Math.round(normal * 0.6));
   if (item.size === "custom" && item.w) return Math.min(Math.max(64, item.w), vp.w * 0.9, vp.h * 0.9 * 0.75);
   return normal;
 }
@@ -982,15 +999,21 @@ function Faces({
   myInitial,
   faces,
   onStrike,
+  couple = false,
 }: {
   v: CallView;
   showMe: boolean;
   myInitial: string;
   faces: ReturnType<typeof useFaceLayout>;
   onStrike: (id: string) => void;
+  /** Couple rooms: your partner's camera always stays visible, so "minimize" makes it small, never a dot. */
+  couple?: boolean;
 }) {
   const vp = useViewport();
-  const { layout, update } = faces;
+  const { layout: saved, update } = faces;
+  const layout: FaceLayout = couple
+    ? Object.fromEntries(Object.entries(saved).map(([k, it]) => [k, k !== ME && it.size === "min" ? { ...it, size: "small" as const } : it]))
+    : saved;
 
   // Everyone, with the auto rule applied to people the user hasn't placed.
   const me: Face = {
@@ -1168,7 +1191,7 @@ function FaceBubble({
   return (
     <div
       ref={ref}
-      className={`face ${min ? "min" : ""} ${item.size === "max" ? "max" : ""} ${face.self ? "self" : ""} ${face.speaking ? "speaking" : ""} ${tools ? "tools-on" : ""}`}
+      className={`face ${min ? "min" : ""} ${item.size === "small" ? "small" : ""} ${item.size === "max" ? "max" : ""} ${face.self ? "self" : ""} ${face.speaking ? "speaking" : ""} ${tools ? "tools-on" : ""}`}
       style={style}
       onPointerDown={begin("move")}
       onPointerMove={move}
