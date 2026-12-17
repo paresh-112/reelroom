@@ -148,6 +148,9 @@ Phones can't share their screen from a website, so there's a free Android app (A
 share the phone screen with sound and keeps Listen mode playing with the screen off.
 Friends download it from the site's **/download** page. Full guide: [docs/ANDROID.md](docs/ANDROID.md).
 
+**Hidden for now:** the website is web-only. `ANDROID_APP_ON` in `src/lib/features.ts` is `false`, so the home page
+doesn't link to the app and /download redirects to the home page. All app code stays in place; set it to `true` to bring it back.
+
 ## Security
 
 There is no server we control (Supabase Realtime is open to anyone who knows a channel name), so the clients enforce

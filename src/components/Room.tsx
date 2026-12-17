@@ -740,6 +740,17 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Icon name={isSharing ? "stop" : "screen"} />
           </button>
         )}
+        {!shareSupported && (
+          // Phone browsers can't share their screen: say how to do it instead of hiding the option.
+          <button
+            className="round unavailable"
+            onClick={() => toasts.push("To share reels, open this room on a laptop in Chrome or Edge")}
+            aria-label="Share screen (not available on this phone)"
+            title="Share screen from a laptop in Chrome or Edge"
+          >
+            <Icon name="screen" />
+          </button>
+        )}
         <span className="sep" aria-hidden="true" />
         {movie && (
           <button
