@@ -121,6 +121,8 @@ function Lobby({
   const [cam, setCam] = useState(true);
   const [mic, setMic] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [needName, setNeedName] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const couple = theme === "couple";
   const slug = parseRoomId(roomId)?.slug ?? roomId;
 
@@ -130,6 +132,12 @@ function Lobby({
 
   async function go(e: React.FormEvent) {
     e.preventDefault();
+    // In a couple room "Friend" and "Host" feel cold: ask for a real name first.
+    if (couple && !name.trim()) {
+      setNeedName(true);
+      nameRef.current?.focus();
+      return;
+    }
     const n = name.trim().slice(0, 24) || (role === "host" ? "Host" : "Friend");
     lsSet("name", n);
     setBusy(true);
@@ -158,9 +166,27 @@ function Lobby({
         </h1>
         {role === "guest" && <p className="lead">The host has to let you in. Your camera and mic only start once you&apos;re admitted.</p>}
         <label className="field">
-          Your name
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Name" autoFocus />
+          {couple ? "What should they call you?" : "Your name"}
+          <input
+            ref={nameRef}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (e.target.value.trim()) setNeedName(false);
+            }}
+            maxLength={24}
+            placeholder={couple ? "Your name or nickname" : "Name"}
+            aria-invalid={needName || undefined}
+            aria-describedby={needName ? "name-need" : undefined}
+            className={needName ? "invalid" : undefined}
+            autoFocus
+          />
         </label>
+        {needName && (
+          <p className="hint err" id="name-need" role="alert">
+            Add your name so they know it&apos;s you 💗
+          </p>
+        )}
         <div className="row">
           <button type="button" className={`toggle ${cam ? "on" : ""}`} onClick={() => setCam(!cam)}>
             <Icon name={cam ? "cam" : "camOff"} /> Camera {cam ? "on" : "off"}
