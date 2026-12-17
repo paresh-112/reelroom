@@ -1,6 +1,7 @@
 "use client";
 
 import { createClient, type RealtimeChannel } from "@supabase/supabase-js";
+import { loadSupabaseConfig } from "./runtimeConfig";
 
 /**
  * Signaling only carries the small "how do I reach you" messages (offers, answers, ICE candidates).
@@ -44,10 +45,10 @@ export interface Signaling {
 
 type Envelope = { from: string; to: string; data: unknown };
 
-export function createSignaling(roomId: string, self: SelfInfo, handlers: SignalHandlers): Signaling {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (url && key) return new SupabaseSignaling(url, key, roomId, self, handlers);
+export async function createSignaling(roomId: string, self: SelfInfo, handlers: SignalHandlers): Promise<Signaling> {
+  // Supabase settings come from the server (/api/config), not from the build.
+  const sb = await loadSupabaseConfig();
+  if (sb) return new SupabaseSignaling(sb.url, sb.anonKey, roomId, self, handlers);
   // No Supabase keys: only works between tabs of the same browser. Handy for testing.
   return new LocalSignaling(roomId, self, handlers);
 }

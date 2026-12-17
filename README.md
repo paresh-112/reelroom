@@ -120,11 +120,19 @@ Open <http://localhost:3000>.
 
 1. Import this GitHub repo at <https://vercel.com/new> on the free **Hobby** plan.
    Set **Production Branch** to `prod` (Project Settings → Git).
-2. Add the environment variables from `.env.example`:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `METERED_DOMAIN` (optional)
-   - `METERED_API_KEY` (optional)
+2. In **Settings → Environment Variables**, add these names exactly as written (tick Production and Preview;
+   Sensitive is fine):
+
+   | Name | Value |
+   | --- | --- |
+   | `SUPABASE_URL` | Supabase Project URL, like `https://abcd1234.supabase.co` |
+   | `SUPABASE_ANON_KEY` | Supabase anon / publishable key (`sb_publishable_...`), never the secret key |
+   | `METERED_DOMAIN` | Optional, like `yourapp.metered.live` |
+   | `METERED_API_KEY` | Optional |
+
+   The browser gets the Supabase values from `/api/config` when a room opens, so they don't need a
+   `NEXT_PUBLIC_` prefix. The old `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` names still work.
+   After adding or changing them, redeploy so the site's security headers pick up the Supabase address.
 3. Deploy. Share the room link (for example `https://your-app.vercel.app/room/our-gang`) with your friends.
 
 On phones, open the link and use **Add to Home Screen** (iPhone) or **Install app** (Android).

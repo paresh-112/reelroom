@@ -4,6 +4,7 @@ import type { PeerInfo } from "./signaling";
 import { SecureRoom, type SecureView } from "./secure";
 import type { Identity } from "./crypto";
 import { android, isAndroidApp, type AndroidEvent } from "./androidBridge";
+import { supabaseConfigNow } from "./runtimeConfig";
 import {
   AUDIO_BITRATE,
   DEFAULT_ICE,
@@ -465,8 +466,10 @@ export class Call {
       this.emit({ error: "Join the room first" });
       return;
     }
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    // Loaded from /api/config when we joined the room.
+    const sb = supabaseConfigNow();
+    const supabaseUrl = sb?.url;
+    const anonKey = sb?.anonKey;
     if (!supabaseUrl || !anonKey) {
       this.emit({ error: "Sharing from the phone needs the online room (Supabase keys aren't set up)." });
       return;
