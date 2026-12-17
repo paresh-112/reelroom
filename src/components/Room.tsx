@@ -526,7 +526,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           )}
         </>
       ) : (
-        <section className={`tiles n${people.length + 1}`}>
+        <section className={`tiles n${Math.max(2, people.length + 1)}` /* the "Waiting for friends" box counts as a cell */}>
           <Tile
             self
             faceId={v.selfId}
