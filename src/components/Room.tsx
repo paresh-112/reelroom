@@ -6,7 +6,7 @@ import { Call, type CallView, type PeerView } from "@/lib/call";
 import { canShareScreen } from "@/lib/media";
 import { isAndroidApp } from "@/lib/androidBridge";
 import { hasCrypto, loadIdentity, lsGet, lsSet, parseRoomId, type Identity } from "@/lib/crypto";
-import { loadHostRec, saveHostRec } from "@/lib/secure";
+import { MAX_COUPLE, MAX_PEOPLE, loadHostRec, saveHostRec } from "@/lib/secure";
 import { COLORS, DrawStore } from "@/lib/draw";
 import { Video } from "./Video";
 import { Icon } from "./Icon";
@@ -133,7 +133,7 @@ function Lobby({
     const n = name.trim().slice(0, 24) || (role === "host" ? "Host" : "Friend");
     lsSet("name", n);
     setBusy(true);
-    const c = new Call(roomId, n, role, ident);
+    const c = new Call(roomId, n, role, ident, couple ? MAX_COUPLE : MAX_PEOPLE);
     try {
       if (role === "guest") {
         onStart(c); // show the waiting screen straight away; camera and mic start only after the host admits us
@@ -183,7 +183,7 @@ function Lobby({
 const DENIED: Record<string, string> = {
   declined: "The host didn’t let you in this time.",
   locked: "The room is locked right now. Ask the host to unlock it.",
-  full: "The room is full (4 people at most).",
+  full: `The room is full (${MAX_PEOPLE} people at most).`,
   removed: "The host removed you from this room.",
 };
 
@@ -204,7 +204,10 @@ function Gate({ call, roomId, theme }: { call: Call; roomId: string; theme: Them
   let end = true;
   if (v.phase === "denied") {
     title = "Not this time";
-    body = DENIED[s?.reason || "declined"];
+    body =
+      couple && s?.reason === "full"
+        ? "This room is just for two, and both of you are already here."
+        : DENIED[s?.reason || "declined"];
   } else if (v.phase === "kicked") {
     title = "The host removed you";
     body = "You can't rejoin unless the host allows it again.";

@@ -1,7 +1,7 @@
 "use client";
 
 import type { PeerInfo } from "./signaling";
-import { SecureRoom, type SecureView } from "./secure";
+import { MAX_PEOPLE, SecureRoom, type SecureView } from "./secure";
 import type { Identity } from "./crypto";
 import { android, isAndroidApp, type AndroidEvent } from "./androidBridge";
 import { supabaseConfigNow } from "./runtimeConfig";
@@ -227,6 +227,8 @@ export class Call {
     private name: string,
     private role: "host" | "guest",
     private ident: Identity,
+    /** Most people in the room, host included (2 for couple rooms). Only the host's value matters. */
+    private maxPeople = MAX_PEOPLE,
   ) {
     const saver = typeof localStorage !== "undefined" && localStorage.getItem("reelroom:quality") === "saver";
     this.view = {
@@ -329,7 +331,7 @@ export class Call {
       onMessage: (from, msg) => this.onMessage(from, msg as Msg),
       onStatus: (online) => this.emit({ online }),
       onState: (s) => this.onSecure(s),
-    });
+    }, this.maxPeople);
     this.emit({ joined: true, phase: this.role === "host" ? "in" : "connecting" });
     await this.room.join();
     this.emit({ signaling: this.room.signalingKind });

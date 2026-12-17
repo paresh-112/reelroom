@@ -165,7 +165,7 @@ the rules with cryptography (WebCrypto, no extra dependencies).
 - **Remember this person** stores the guest's device key in the host's browser so they are let in without a prompt next time
   (the host can revoke it). **Remove** (host only) bans that device, rotates the room key (new epoch) and re-wraps it for the
   remaining people, so the removed person can't read anything sent afterwards. **Lock room**, **End room for everyone** and a
-  maximum of 4 people are host-only too.
+  maximum of 4 people (2 in couple rooms) are host-only too.
 - Names of admitted people are encrypted inside presence. The theme (`?t=couple`) is the only thing in the link besides the room id; keys never are.
 
 Honest limits:
