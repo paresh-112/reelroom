@@ -115,7 +115,7 @@ export class SecureRoom {
       this.knockSig = await C.sign(this.ident.priv, `knock|${this.roomId}|${this.selfId}|${this.eph.pub}`);
       this.phase = "waiting";
     }
-    this.sig = createSignaling(this.roomId, { id: this.selfId, data: await this.presenceData() }, {
+    this.sig = await createSignaling(this.roomId, { id: this.selfId, data: await this.presenceData() }, {
       onPeers: (l) => {
         this.latest = l;
         this.schedule();

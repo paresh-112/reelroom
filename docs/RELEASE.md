@@ -23,14 +23,14 @@ website is hosted separately.
    - *Add New › Project › Import* `paresh-112/reelroom` (allow the Vercel GitHub app on that one repo).
    - **Settings › Git › Production Branch = `prod`.** Every merge into `prod` deploys to production; other
      branches (like `develop`) get private preview links.
-   - **Settings › Environment Variables** (Production and Preview): `NEXT_PUBLIC_SUPABASE_URL`,
-     `NEXT_PUBLIC_SUPABASE_ANON_KEY`; optional `METERED_DOMAIN`, `METERED_API_KEY`.
+   - **Settings › Environment Variables** (Production and Preview): `SUPABASE_URL`, `SUPABASE_ANON_KEY`;
+     optional `METERED_DOMAIN`, `METERED_API_KEY`. Sensitive is fine. Redeploy after changing them.
    - Optional: turn on **Deployment Protection** for Preview so only you can open preview links.
 5. **Default branch.** On GitHub set `develop` as the default branch of the private repo.
 
-`NEXT_PUBLIC_*` values end up in the website's code by design. The Supabase anon key is meant to be public; room
-privacy comes from host approval and encryption, not from hiding that key. Never put a service-role key or any
-other secret in a `NEXT_PUBLIC_*` variable.
+The browser loads the Supabase URL and anon key from `/api/config`, so every visitor can see them by design. The
+anon key is meant to be public; room privacy comes from host approval and encryption, not from hiding that key.
+Never put a service-role / secret key in `SUPABASE_ANON_KEY` (the site refuses an `sb_secret_` key).
 
 ## Website release (automatic)
 
