@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { ANDROID_APP_ON } from "@/lib/features";
 
 export const metadata: Metadata = {
   title: "Download ReelRoom for Android",
@@ -10,6 +12,8 @@ const APK_URL =
   process.env.NEXT_PUBLIC_APK_URL || "https://raw.githubusercontent.com/paresh-112/reelroom-releases/main/reelroom.apk";
 
 export default function DownloadPage() {
+  // The Android app is hidden for now (see src/lib/features.ts): send visitors to the home page instead.
+  if (!ANDROID_APP_ON) redirect("/");
   return (
     <main className="center">
       <div className="card download">
