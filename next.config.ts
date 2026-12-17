@@ -23,9 +23,11 @@ function realtimeOrigins(): string[] {
 const csp = [
   "default-src 'self'",
   // Next.js adds small inline scripts/styles; everything else must come from this site.
-  "script-src 'self' 'unsafe-inline'",
+  // YouTube's free embedded player for "Watch a link together" (loaded only when someone uses it).
+  "script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com",
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://i.ytimg.com",
   "media-src 'self' blob:",
   ["connect-src 'self'", ...realtimeOrigins()].join(" "),
   "worker-src 'self'",
