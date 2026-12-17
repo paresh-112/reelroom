@@ -385,6 +385,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   }, [movie, panel, drawOn]);
 
   const [showMe, setShowMe] = useStored<boolean>("showMe", true);
+  const [duoSwap, setDuoSwap] = useState(false);
+  const swapBtn = (
+    <button className="duo-swap" onClick={() => setDuoSwap((s) => !s)} aria-label="Swap the big and small picture" title="Swap">
+      <Icon name="flip" size={16} />
+    </button>
+  );
   const faces = useFaceLayout();
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
@@ -423,15 +429,17 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
     >
       {showHearts && !movie && <FloatingHearts paused={!pageVisible} />}
       <header className="topbar">
-        <span className={`dot ${v.online ? "ok" : ""}`} title={v.online ? "Online" : "Reconnecting"} />
-        <span className="code" title={roomId}>
-          {slug}
+        <span className="room-id">
+          <span className={`dot ${v.online ? "ok" : ""}`} title={v.online ? "Online" : "Reconnecting"} />
+          <span className="code" title={roomId}>
+            {slug}
+          </span>
+          {isHost && <span className="badge host">Host</span>}
         </span>
-        {isHost && <span className="badge host">👑 Host</span>}
         {movie && <span className="badge">{sharer!.name === "You" ? "You are sharing" : `${sharer!.name} is sharing`}</span>}
         {v.signaling === "local" && <span className="badge warn">Test mode: same browser only</span>}
         <button className="ghost people-btn" onClick={() => toggle("people")} aria-label="People">
-          👥 {people.length + 1}
+          <Icon name="people" size={18} /> {people.length + 1}
           {pendingCount > 0 && <span className="count-badge">{pendingCount}</span>}
         </button>
         <button className="ghost" onClick={invite}>
@@ -526,7 +534,14 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           )}
         </>
       ) : (
-        <section className={`tiles n${Math.max(2, people.length + 1)}` /* the "Waiting for friends" box counts as a cell */}>
+        <section
+          className={
+            people.length === 1
+              ? `tiles duo ${duoSwap ? "swap" : ""}` /* two people: the other person fills the screen, you're a small picture */
+              : `tiles n${Math.max(2, people.length + 1)}` /* the "Waiting for friends" box counts as a cell */
+          }
+        >
+
           <Tile
             self
             faceId={v.selfId}
@@ -537,10 +552,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             micOn={v.micOn}
             stream={v.localCam}
             mirror={v.facing === "user"}
+            extra={people.length === 1 && !duoSwap ? swapBtn : null}
           />
           {people.map((p) => (
             <PeerTile
               key={p.id}
+              extra={people.length === 1 && duoSwap ? swapBtn : null}
               p={v.listenMode ? { ...p, camOn: false } : p}
               clock={thereTime(p.tz, now)}
               onFace={() => strikes.openFace(p.id)}
@@ -549,9 +566,13 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           ))}
           {people.length === 0 && (
             <div className="empty">
-              Waiting for friends…
-              <button className="ghost" onClick={invite}>
-                Send invite link
+              <span className="empty-orbs" aria-hidden="true">
+                <span>{myInitial.slice(0, 1).toUpperCase()}</span>
+                <span>?</span>
+              </span>
+              <b>{couple ? "Waiting for your person…" : "Waiting for friends…"}</b>
+              <button className="primary invite-cta" onClick={invite}>
+                <Icon name="link" size={18} /> {copied ? "Link copied" : "Send invite link"}
               </button>
             </div>
           )}
@@ -690,6 +711,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Icon name={isSharing ? "stop" : "screen"} />
           </button>
         )}
+        <span className="sep" aria-hidden="true" />
         {movie && (
           <button
             className={`round ${drawOn ? "active" : ""}`}
@@ -698,7 +720,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             aria-pressed={drawOn}
             title="Draw on the movie"
           >
-            ✏️
+            <Icon name="pencil" />
           </button>
         )}
         {!v.listenMode && (
@@ -708,14 +730,16 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             aria-label="Hearts and strikes"
             title="Tap: throw a heart or something playful. Press and hold together: touch hearts"
           >
-            💗
+            <Icon name="heart" />
           </button>
         )}
         <button className={`round ${panel === "more" ? "active" : ""}`} onClick={() => toggle("more")} aria-label="More" title="More">
-          ⋯{chat.unread > 0 && <span className="count-badge">{chat.unread}</span>}
+          <Icon name="more" />
+          {chat.unread > 0 && <span className="count-badge">{chat.unread}</span>}
         </button>
         <button className="round leave" onClick={leave} aria-label="Leave">
           <Icon name="leave" />
+          <span className="lbl">Leave</span>
         </button>
       </nav>
 
@@ -1160,7 +1184,19 @@ function FaceBubble({
   );
 }
 
-function PeerTile({ p, clock, onRemove, onFace }: { p: PeerView; clock?: string | null; onRemove?: () => void; onFace?: () => void }) {
+function PeerTile({
+  p,
+  clock,
+  onRemove,
+  onFace,
+  extra,
+}: {
+  p: PeerView;
+  clock?: string | null;
+  onRemove?: () => void;
+  onFace?: () => void;
+  extra?: React.ReactNode;
+}) {
   const status =
     p.connection !== "connected"
       ? p.connection === "failed"
@@ -1182,8 +1218,16 @@ function PeerTile({ p, clock, onRemove, onFace }: { p: PeerView; clock?: string 
       clock={clock}
       onRemove={onRemove}
       removeName={p.name}
+      extra={extra}
     />
   );
+}
+
+/** A stable colour per person for avatars (same name, same colour on every device). */
+function hueOf(name: string) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
 }
 
 function Tile(props: {
@@ -1201,10 +1245,12 @@ function Tile(props: {
   removeName?: string;
   faceId?: string;
   onFace?: () => void;
+  /** Extra control drawn over the tile (the two-person swap button). */
+  extra?: React.ReactNode;
 }) {
   return (
     <div
-      className={`tile ${props.speaking ? "speaking" : ""}`}
+      className={`tile ${props.speaking ? "speaking" : ""} ${props.self ? "self" : ""} ${props.status ? "connecting" : ""}`}
       data-face={props.faceId}
       data-face-self={props.self ? "" : undefined}
       onClick={(e) => !(e.target as HTMLElement).closest("button, input") && props.onFace?.()}
@@ -1218,12 +1264,15 @@ function Tile(props: {
       {props.camOn && props.stream ? (
         <Video stream={props.stream} mirror={props.mirror} />
       ) : (
-        <div className="avatar">{(props.initial || props.name).slice(0, 1).toUpperCase()}</div>
+        <div className="avatar" style={{ "--hue": hueOf(props.initial || props.name) } as React.CSSProperties}>
+          {(props.initial || props.name).slice(0, 1).toUpperCase()}
+        </div>
       )}
-      <span className="label">
+      <span className={`label ${props.micOn ? "" : "muted"}`}>
         {!props.micOn && <Icon name="micOff" size={14} />} {props.name}
       </span>
       {props.status && <span className="status">{props.status}</span>}
+      {props.extra}
     </div>
   );
 }
