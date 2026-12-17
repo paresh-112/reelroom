@@ -706,3 +706,27 @@ input[type="range"] { height: 28px; }
   .primary, .secondary, .ghost, .round, .tool, .chip, .more-item, .theme-card, .resume-pill, .react, .bubble-tool, .toggle { transition: none; }
   .call.chrome-hidden .controls, .call.chrome-hidden .topbar { transform: none; }
 }
+
+/* ---------- UX polish ---------- */
+/* couple lobby: the name is required, show it clearly */
+input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255, 90, 90, 0.18); }
+
+/* the small corner picture only keeps the swap button; Remove lives in the People panel */
+.tiles.duo.swap > .tile:not(.self) .tile-remove, .tiles.duo > .tile.self .tile-remove { display: none; }
+.tiles.duo > .tile.self .clock, .tiles.duo.swap > .tile:not(.self) .clock { display: none; }
+
+/* movie mode: when the controls hide, a short hint says how to bring them back */
+.call.movie.chrome-hidden::after {
+  content: "Move the mouse to show controls"; position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 5;
+  translate: -50% 0; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; pointer-events: none;
+  background: rgba(12, 10, 18, 0.72); border: 1px solid rgba(255, 255, 255, 0.14); color: #fff; white-space: nowrap;
+  animation: hint-fade 3.2s ease forwards;
+}
+@media (hover: none) { .call.movie.chrome-hidden::after { content: "Tap the screen to show controls"; } }
+@keyframes hint-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .call.movie.chrome-hidden::after { animation: hint-fade 3.2s step-end forwards; } }
+
+/* lobby camera / mic buttons stay on one line on small phones */
+.toggle { white-space: nowrap; padding: 12px 10px; font-size: 15px; min-width: 0; }
+.toggle svg { flex: 0 0 auto; }
+@media (max-width: 360px) { .toggle { font-size: 14px; gap: 6px; } }
