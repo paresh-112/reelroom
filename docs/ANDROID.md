@@ -99,4 +99,4 @@ and come back. The update continues by itself.
   (e.g. a password manager or a private drive). Without them you can never ship an update: Android only
   installs updates signed with the same key. Never commit them.
 - Local testing without Supabase: `npm run dev:realtime` (a small stand-in for Supabase Realtime), then run
-  the site with `NEXT_PUBLIC_SUPABASE_URL=http://localhost:8787 NEXT_PUBLIC_SUPABASE_ANON_KEY=dev`.
+  the site with `SUPABASE_URL=http://localhost:8787 SUPABASE_ANON_KEY=dev`.

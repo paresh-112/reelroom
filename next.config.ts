@@ -8,7 +8,8 @@ const secure = process.env.VERCEL === "1" || process.env.SECURE_HEADERS === "1";
 
 /** Origin of the Supabase Realtime server the browser talks to (https -> wss, http -> ws). */
 function realtimeOrigins(): string[] {
-  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  // SUPABASE_URL is preferred; NEXT_PUBLIC_SUPABASE_URL still works for older setups.
+  const raw = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!raw) return [];
   try {
     const u = new URL(raw);

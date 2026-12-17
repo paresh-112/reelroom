@@ -5,7 +5,7 @@
  * Speaks both protocol versions: vsn 1.0.0 (JSON objects, used by the Android app) and vsn 2.0.0
  * (JSON arrays + binary broadcast frames, used by supabase-js).
  *
- * Usage: node scripts/dev-realtime.mjs [port]   then set NEXT_PUBLIC_SUPABASE_URL=http://localhost:<port>
+ * Usage: node scripts/dev-realtime.mjs [port]   then set SUPABASE_URL=http://localhost:<port>
  */
 import { WebSocketServer } from "ws";
 import { randomUUID } from "node:crypto";
