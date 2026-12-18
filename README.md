@@ -148,8 +148,17 @@ Phones can't share their screen from a website, so there's a free Android app (A
 share the phone screen with sound and keeps Listen mode playing with the screen off.
 Friends download it from the site's **/download** page. Full guide: [docs/ANDROID.md](docs/ANDROID.md).
 
-**Hidden for now:** the website is web-only. `ANDROID_APP_ON` in `src/lib/features.ts` is `false`, so the home page
-doesn't link to the app and /download redirects to the home page. All app code stays in place; set it to `true` to bring it back.
+**On/off switch:** `ANDROID_APP_ON` in `src/lib/features.ts` (now `true`). On, the home page links to /download and on
+Android phones the dimmed Share button points to the app. Set it to `false` to hide both again.
+
+**How updates reach people**
+- Website: open pages ask `/api/version` every 10 minutes and when you come back to the tab. After a new release they
+  show "A new version is ready · Refresh" (during a call: "Refresh after this call"). The app shows the website, so this
+  covers the app too.
+- Android app (APK): bump the version, `scripts/build-apk.sh <name> <code> "" "" "notes"`, then
+  `scripts/publish-downloads.sh`. That updates `version.json` in the releases repo; apps then notify ("ReelRoom x is
+  ready"), and the website inside the app offers **Update**. Android always asks the user to tap **Install**.
+- The app reads the website address from `site.json` in the releases repo (`{"siteUrl": "https://…"}`): keep it there.
 
 ## Security
 

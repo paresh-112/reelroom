@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Call, CallView, PeerView } from "@/lib/call";
 import { DECKS, DECK_IDS, type DeckId } from "@/lib/cards";
+import { saveImageFile } from "@/lib/androidBridge";
 
 /* Small features that ride on the call's data channel. Everything is ephemeral and stays on the two devices. */
 
@@ -445,11 +446,8 @@ export function PhotoPanel({ mine, theirs, onClose }: { mine: { name: string; st
   useEffect(() => () => void (url && URL.revokeObjectURL(url)), [url]);
   const file = () => (blob ? new File([blob], `reelroom-${new Date().toISOString().slice(0, 10)}.jpg`, { type: "image/jpeg" }) : null);
   const save = () => {
-    if (!url) return;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = file()!.name;
-    a.click();
+    const f = file();
+    if (f) saveImageFile(f, f.name); // a download in a browser, the gallery in the Android app
   };
   const f = file();
   const canShare = !!f && typeof navigator.canShare === "function" && navigator.canShare({ files: [f] });

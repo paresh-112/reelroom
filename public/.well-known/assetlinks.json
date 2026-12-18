@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.reelroom",
+      "sha256_cert_fingerprints": ["FF:90:E9:EC:5F:38:7C:7E:2A:25:77:7B:AF:5A:E9:20:3F:4D:F6:86:E4:A8:7B:18:AC:4F:BA:85:7C:E2:43:24"]
+    }
+  }
+]

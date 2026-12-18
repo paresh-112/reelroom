@@ -2,6 +2,7 @@ package app.reelroom
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -15,12 +16,15 @@ import kotlin.concurrent.thread
 
 /**
  * Checks version.json for a newer APK. Android never installs silently: we download it and open the
- * system installer, and the user taps Install.
+ * system installer, and the user taps Install. When the app isn't open, [UpdateWorker] posts a notification instead.
  */
 class Updater(private val activity: Activity) {
-    private val http = OkHttpClient()
+    private val prefs = activity.getSharedPreferences("reelroom", Context.MODE_PRIVATE)
     /** Downloaded update waiting for the one-time "allow installs" permission. */
     private var pending: File? = null
+
+    /** The newest release, as version.json describes it. */
+    class Release(val versionCode: Int, val versionName: String, val notes: String, val apkUrl: String)
 
     /** Call from onResume: continues the update after the user allowed installs in Settings. */
     fun resumePending() {
@@ -31,19 +35,19 @@ class Updater(private val activity: Activity) {
         }
     }
 
+    /** Call from onResume: people leave the app open for days, so look again when the last check is 6+ hours old. */
+    fun checkIfDue() {
+        if (isDue(System.currentTimeMillis(), prefs.getLong(KEY_LAST_CHECK, 0))) check()
+    }
+
     fun check(url: String = BuildConfig.UPDATE_URL, manual: Boolean = false) {
+        prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
         thread(name = "update-check") {
             try {
-                val body = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                    if (!r.isSuccessful) error("HTTP ${r.code}")
-                    r.body.string()
-                }
-                val info = JSONObject(body)
-                val latest = info.optInt("versionCode")
-                val current = activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
-                if (latest > current) {
-                    val apk = resolve(url, info.optString("apk", "reelroom.apk"))
-                    activity.runOnUiThread { offer(info.optString("versionName"), info.optString("notes"), apk) }
+                val latest = fetch(url)
+                UpdateWorker.cancelNotification(activity) // the dialog (or "latest version") replaces it
+                if (latest.versionCode > installedVersionCode(activity)) {
+                    activity.runOnUiThread { offer(latest.versionName, latest.notes, latest.apkUrl) }
                 } else if (manual) {
                     activity.runOnUiThread { Toast.makeText(activity, "You have the latest version", Toast.LENGTH_SHORT).show() }
                 }
@@ -52,9 +56,6 @@ class Updater(private val activity: Activity) {
             }
         }
     }
-
-    private fun resolve(base: String, apk: String): String =
-        if (apk.startsWith("http")) apk else base.substringBeforeLast('/') + "/" + apk
 
     private fun offer(version: String, notes: String, apkUrl: String) {
         if (activity.isFinishing) return
@@ -106,5 +107,36 @@ class Updater(private val activity: Activity) {
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+    }
+
+    companion object {
+        private const val KEY_LAST_CHECK = "lastUpdateCheck"
+        private const val RECHECK_MS = 6 * 60 * 60 * 1000L
+        private val http = OkHttpClient()
+
+        /** True when the last check is 6+ hours old (or in the future: the clock was changed). */
+        fun isDue(now: Long, last: Long) = now - last !in 0 until RECHECK_MS
+
+        /** Reads version.json. Throws when offline or the file is bad. Call off the main thread. */
+        fun fetch(url: String = BuildConfig.UPDATE_URL): Release {
+            val body = http.newCall(Request.Builder().url(url).header("Cache-Control", "no-cache").build()).execute().use { r ->
+                if (!r.isSuccessful) error("HTTP ${r.code}")
+                r.body.string()
+            }
+            return parse(body, url)
+        }
+
+        fun parse(body: String, url: String): Release {
+            val info = JSONObject(body)
+            return Release(
+                info.optInt("versionCode"), info.optString("versionName"), info.optString("notes"),
+                resolve(url, info.optString("apk", "reelroom.apk")),
+            )
+        }
+
+        private fun resolve(base: String, apk: String): String =
+            if (apk.startsWith("http")) apk else base.substringBeforeLast('/') + "/" + apk
+
+        fun installedVersionCode(ctx: Context): Long = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
     }
 }

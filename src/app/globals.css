@@ -875,3 +875,17 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
   .face.small .bubble-tool { width: 28px; height: 28px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { .face.connecting::before { animation: none; } }
+
+/* "A new version is ready": a small bar at the top, above everything, never covering the dock */
+.update-bar {
+  position: fixed; left: 0; right: 0; margin-inline: auto; width: fit-content; top: calc(env(safe-area-inset-top) + 10px); z-index: 60;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 20px); padding: 8px 8px 8px 14px;
+  border-radius: 999px; background: rgba(22, 20, 29, 0.94); border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45); font-size: 14px; font-weight: 600; animation: drop-in 0.3s ease both;
+}
+.update-bar span { min-width: 0; }
+.update-bar .primary, .update-bar .ghost { padding: 7px 14px; font-size: 13px; flex: 0 0 auto; }
+/* phones: "get the Android app" sheet */
+.sheet.getapp { display: flex; flex-direction: column; gap: 10px; }
+.sheet.getapp p { margin: 0; line-height: 1.5; }
+.sheet.getapp .primary { align-self: flex-start; text-decoration: none; }
