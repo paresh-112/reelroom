@@ -341,6 +341,22 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   // "Watch a link together": everyone plays the same YouTube video in sync; a screen share takes priority.
   const watch = useWatch(call, v.selfId, call.displayName, toasts.push);
   const watching = !sharer && watch.state.queue.length > 0;
+  const [stopAsk, setStopAsk] = useState(false); // "Stop?" on the top-bar ✕, waiting for a second tap
+  useEffect(() => {
+    if (!stopAsk) return;
+    const t = setTimeout(() => setStopAsk(false), 3000);
+    return () => clearTimeout(t);
+  }, [stopAsk]);
+  // Someone else's screen on a phone held upright is a thin strip: suggest turning the phone, once per call.
+  const rotateTip = useRef(false);
+  const pushTip = toasts.push;
+  useEffect(() => {
+    if (!movie || rotateTip.current || sharer?.name === "You") return;
+    if (matchMedia("(pointer: coarse)").matches && window.innerHeight > window.innerWidth) {
+      rotateTip.current = true;
+      pushTip("📱 Turn your phone sideways for a bigger picture", 4000);
+    }
+  }, [movie, sharer?.name, pushTip]);
   /** Full-screen video with floating faces: a screen share or a shared link. */
   const theater = movie || watching;
   // Voice priority is added on top by the player itself, gliding in small steps (call.duckLevel).
@@ -359,7 +375,8 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   const nudge = useNudge(call, toasts.push);
   const openCards = useCallback(() => setPanel((p) => (p === "cards" ? p : "cards")), []);
   const cards = useCards(call, openCards);
-  const chat = useChat(call, panel === "chat");
+  // A message while the chat is closed: show it for a moment, so it's never missed.
+  const chat = useChat(call, panel === "chat", (name, text) => toasts.push(`💬 ${name}: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`, 4000));
   const gn = useGoodnight(call, v, toasts.push, stopShare);
   const [store, setStore] = useState<DrawStore | null>(null);
   useEffect(() => {
@@ -387,18 +404,28 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
     if (store) store.onRemoteBoard = () => boardAllowed.current && setPanel((p) => (p === null ? "board" : p));
   }, [store]);
   // A partner arrives: heartbeat + "is here" for 3 seconds (couple theme).
-  const seen = useRef(new Set<string>());
+  const seen = useRef(new Map<string, string>()); // id -> name of everyone who has been in the call
   const [here, setHere] = useState<string | null>(null);
+  const peopleRef = useRef(people);
+  peopleRef.current = people;
   useEffect(() => {
     for (const p of people)
       if (!seen.current.has(p.id) && p.connection === "connected") {
-        seen.current.add(p.id);
+        seen.current.set(p.id, p.name);
         if (couple) {
           setHere(p.name);
           setTimeout(() => setHere(null), 3000);
         }
       }
-  }, [people, couple]);
+    // Someone left: say so (after a moment, so a quick reconnect doesn't count), so an empty screen is never a mystery.
+    for (const [id, name] of seen.current)
+      if (!people.some((p) => p.id === id)) {
+        seen.current.delete(id);
+        setTimeout(() => {
+          if (!peopleRef.current.some((p) => p.name === name)) pushToast(`${name} left`, 3000);
+        }, 4000);
+      }
+  }, [people, couple, pushToast]);
   const lastTap = useRef({ t: 0, x: 0, y: 0 });
   const stageTap = (e: React.PointerEvent) => {
     if (drawOn) return;
@@ -478,8 +505,31 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           </span>
           {isHost && <span className="badge host">Host</span>}
         </span>
-        {movie && <span className="badge">{sharer!.name === "You" ? "You are sharing" : `${sharer!.name} is sharing`}</span>}
-        {watching && <span className="badge">Watching together</span>}
+        {movie && (
+          // Phones: just "🖥 Asha", so it fits next to the other pills.
+          <span className="badge share-badge">
+            🖥 {sharer!.name} <span className="wb-text">{sharer!.name === "You" ? "are sharing" : "is sharing"}</span>
+          </span>
+        )}
+        {watching && (
+          // Which video, and Stop for everyone: in the top bar, so the controls on the video stay small.
+          <span className="badge watch-badge">
+            📺 <span className="wb-text">Watching</span> {watch.state.i + 1}/{watch.state.queue.length}
+            {/* The first tap asks, the second stops: a slip can't end the movie for both of you. */}
+            <button
+              className={`wb-stop ${stopAsk ? "ask" : ""}`}
+              onClick={() => {
+                if (!stopAsk) return setStopAsk(true);
+                setStopAsk(false);
+                watch.close();
+              }}
+              aria-label={stopAsk ? "Tap again to stop for everyone" : "Stop watching for everyone"}
+              title="Stop watching for everyone"
+            >
+              {stopAsk ? "Stop?" : <Icon name="close" size={14} />}
+            </button>
+          </span>
+        )}
         {v.signaling === "local" && <span className="badge warn">Test mode: same browser only</span>}
         <button className="ghost people-btn" onClick={() => toggle("people")} aria-label="People">
           <Icon name="people" size={18} /> {people.length + 1}
@@ -563,6 +613,11 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           {v.listenMode && sharer && sharer.name !== "You" && (
             <button className="ghost" onClick={() => call.setListenPaused(!v.listenPaused)}>
               {v.listenPaused ? "Play" : "Pause"}
+            </button>
+          )}
+          {v.listenMode && (
+            <button className="ghost" onClick={() => void call.setListen(false)}>
+              Turn off
             </button>
           )}
         </section>
@@ -740,11 +795,13 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
 
       <nav className="controls">
         <button
-          className={`round ${v.micNeedsTap ? "waiting" : v.micOn ? "" : v.micWaiting ? "waiting" : "off"}`}
+          className={`round ${v.micNeedsTap ? "waiting" : v.micOn ? (v.voicePaused ? "waiting" : "") : v.micWaiting ? "waiting" : "off"}`}
           onClick={() => (v.micNeedsTap ? call.resumeMedia() : call.setMic(!(v.micOn || v.micWaiting)))}
           aria-label={
             v.micNeedsTap
               ? "Turn your mic back on"
+              : v.micOn && v.voicePaused
+              ? "Mic paused by a phone call (comes back by itself; tap to mute)"
               : v.micWaiting
               ? "Waiting for microphone (tap to cancel)"
               : v.micOn
@@ -868,6 +925,7 @@ function MoreMenu(p: {
 }) {
   const { v } = p;
   const visual = !v.listenMode;
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; // flip only makes sense on phones
   const item = (icon: string, label: string, fn: () => void, extra?: React.ReactNode, on = false) => (
     <button key={label} className={`more-item ${on ? "on" : ""}`} onClick={fn} aria-label={label}>
       <span className="more-icon">{icon}</span>
@@ -904,7 +962,7 @@ function MoreMenu(p: {
         {p.movie && item("✏️", "Draw on the movie", p.onDraw, null, p.drawOn)}
         {item("🎧", v.listenMode ? "Leave listen mode" : "Listen mode", p.onListen, null, v.listenMode)}
         {p.shareSupported && !p.isSharing && item("🎵", "Share audio only", p.onAudioShare)}
-        {v.camOn && item("🔄", "Flip camera", p.onFlip)}
+        {v.camOn && touch && item("🔄", "Flip camera", p.onFlip)}
         {p.movie && item(p.fullscreen ? "🗗" : "⛶", p.fullscreen ? "Exit full screen" : "Full screen", p.onFullscreen)}
         {item("⚙️", "Effect settings", () => p.go("fx"))}
         {item("🎚️", "Sound settings", () => p.go("mixer"))}
@@ -1240,13 +1298,36 @@ function Faces({
   if (box.w > 0 && box.h > 0) {
     if (call) {
       const auto = callLayout(shown.map((f) => f.key), showMe, people.length, box, swap);
+      // Someone maximized fills the area; everyone else becomes a small picture in the corner on top of them, so a
+      // maximized face never hides anyone (in a couple room, your partner always stays in sight).
+      // Two maximized: the one maximized last wins.
+      const maxKey = shown
+        .filter((f) => layout[f.key]?.size === "max")
+        .sort((p, q) => (layout[q.key]?.t ?? 0) - (layout[p.key]?.t ?? 0))[0]?.key;
+      const tuckSize = cornerSize(box);
+      const perCol = Math.max(1, Math.floor((box.h - 12) / (tuckSize.h + 10)));
+      let tucked = 0;
+      let dots = 0;
       for (const f of shown) {
         const it = layout[f.key];
         const a = auto.get(f.key) ?? { x: 0, y: 0, ...cornerSize(box) };
         let r: Rect = a;
-        if (it?.size === "max") r = { x: 0, y: 0, w: box.w, h: box.h };
-        else if (it?.size === "min" || it?.size === "small") {
-          const s = it.size === "min" ? { w: DOT, h: DOT } : cornerSize(box);
+        if (f.key === maxKey) r = { x: 0, y: 0, w: box.w, h: box.h };
+        else if (maxKey && it?.size !== "min") {
+          const col = Math.floor(tucked / perCol);
+          const row = tucked % perCol;
+          tucked++;
+          r = {
+            x: box.w - 12 - tuckSize.w - col * (tuckSize.w + 10),
+            y: box.h - 12 - tuckSize.h - row * (tuckSize.h + 10),
+            ...tuckSize,
+          };
+        } else if (it?.size === "min") {
+          // Dots line up along the bottom-left edge, so a dot never sits on someone's face.
+          r = { x: 12 + dots * (DOT + 8), y: box.h - 12 - DOT, w: DOT, h: DOT };
+          dots++;
+        } else if (it?.size === "small") {
+          const s = cornerSize(box);
           const pad = a.w > s.w + 24 ? 12 : 0; // tucked into the corner of its usual spot
           r = { x: a.x + pad, y: a.y + pad, ...s };
         } else if (it?.size === "custom" && it.w && it.h) {
@@ -1255,7 +1336,7 @@ function Faces({
           const ar = it.ar ?? (it.w * box.w) / (it.h * box.h);
           r = { x: a.x, y: a.y, w: Math.sqrt(area * ar), h: Math.sqrt(area / ar) };
         }
-        if (it?.size !== "max" && it?.x !== undefined && it.y !== undefined) r = { ...r, x: it.x * box.w, y: it.y * box.h };
+        if (f.key !== maxKey && it?.x !== undefined && it.y !== undefined) r = { ...r, x: it.x * box.w, y: it.y * box.h };
         rects.set(f.key, fitRect(r, box, edge));
       }
     } else {
@@ -1488,7 +1569,8 @@ function FaceBubble({
     p.y = e.clientY;
     if (d.mode === "pinch") {
       const [a, b] = [...d.pts.values()];
-      const k = Math.hypot(a.x - b.x, a.y - b.y) / d.d0;
+      // A little gentler than the fingers' spread, so a pinch doesn't blow a bubble up to full screen at once.
+      const k = Math.pow(Math.hypot(a.x - b.x, a.y - b.y) / d.d0, 0.8);
       const mx = (a.x + b.x) / 2 - d.m0.x;
       const my = (a.y + b.y) / 2 - d.m0.y;
       d.cur = scaled(d.start, k, d.start.x + d.start.w / 2 + mx, d.start.y + d.start.h / 2 + my);
@@ -1602,9 +1684,11 @@ function FaceBubble({
             </span>
           )}
           <div className="face-tools">
-            <button className="bubble-tool" onClick={onStrike} aria-label={`Throw something at ${label}`}>
-              💥
-            </button>
+            {!face.self && (
+              <button className="bubble-tool" onClick={onStrike} aria-label={`Throw something at ${label}`}>
+                💥
+              </button>
+            )}
             <button className="bubble-tool" onClick={() => setSize("min")} aria-label={`Minimize ${label}`}>
               –
             </button>

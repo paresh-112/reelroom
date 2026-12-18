@@ -78,11 +78,17 @@ export function useWatch(call: Call, selfId: string, selfName: string, toast: (t
   );
 
   useEffect(() => {
-    const offMsg = call.onApp("watch", (raw) => {
+    const offMsg = call.onApp("watch", (raw, from) => {
       const s = fromWire(raw);
       if (!s || !isNewer(s, ref.current)) return;
+      const prev = ref.current;
       ref.current = s;
       setState(s);
+      // Say what the other person did, so a sudden pause or stop is never a mystery.
+      const who = from?.name || "Your partner";
+      if (prev.queue.length && !s.queue.length) toast(`${who} stopped watching`);
+      else if (prev.queue.length && s.queue.length > prev.queue.length) toast(`${who} added a video`);
+      else if (prev.playing && !s.playing && s.i === prev.i && s.pos > 1) toast(`${who} paused`);
     });
     // Someone (re)joined: bring them up to date.
     const offOpen = call.onPeerOpen((id) => {
@@ -93,7 +99,7 @@ export function useWatch(call: Call, selfId: string, selfName: string, toast: (t
       offMsg();
       offOpen();
     };
-  }, [call]);
+  }, [call, toast]);
 
   const now = () => playerTime.current() ?? expectedPos(ref.current);
 
@@ -312,14 +318,56 @@ export function WatchStage({
     return () => clearInterval(t);
   }, [ready]);
 
-  const seekBar = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Progress line: tap to jump, or drag to scrub (the picture moves for everyone when you let go).
+  const [scrub, setScrub] = useState<number | null>(null); // 0..1 while dragging
+  const share = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    if (clock.d > 0) w.seek(((e.clientX - r.left) / r.width) * clock.d);
+    return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   };
+  const scrubStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    setScrub(share(e));
+  };
+  const scrubMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrub !== null) setScrub(share(e));
+  };
+  const scrubEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const f = scrub ?? share(e);
+    setScrub(null);
+    if (clock.d > 0) w.seek(f * clock.d);
+  };
+  const shownT = scrub !== null ? scrub * clock.d : clock.t;
+
+  // Keyboard, like YouTube: Space or K plays/pauses, ← → jump 10 s, Shift+N next video. Never while typing.
+  const wRef = useRef(w);
+  wRef.current = w;
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (e.metaKey || e.ctrlKey || e.altKey || t?.closest("input, textarea, select, button, [contenteditable]")) return;
+      const ww = wRef.current;
+      const k = e.key.toLowerCase();
+      if (k === " " || k === "k") {
+        e.preventDefault();
+        ww.toggle();
+      } else if (k === "arrowright" || k === "l") ww.seek(clockRef.current.t + 10);
+      else if (k === "arrowleft" || k === "j") ww.seek(Math.max(0, clockRef.current.t - 10));
+      else if (k === "n" && e.shiftKey) ww.next();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 
   return (
     <section className="stage watch-stage">
       <div className="watch-frame" ref={host} />
+      {/* YouTube draws its own title (top) and logo (bottom) in the black bars above and below the picture: cover them. */}
+      <div className="watch-mask top" aria-hidden="true" />
+      <div className="watch-mask bottom" aria-hidden="true" />
       {/* Taps go to us (show controls), not to YouTube; when a phone blocks sound, one tap may reach the player. */}
       <div className={`watch-cover ${blocked ? "pass" : ""}`} onPointerUp={onTap} />
       {failed && <div className="watch-note">YouTube couldn&apos;t load. Check the connection and try again.</div>}
@@ -328,31 +376,38 @@ export function WatchStage({
           <Icon name="play" size={18} /> Tap the video to start it on this phone
         </div>
       )}
-      <div className="watch-bar" onPointerDown={(e) => e.stopPropagation()}>
-        <div className="watch-progress" onPointerUp={seekBar} role="slider" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(clock.d)} aria-valuenow={Math.round(clock.t)}>
-          <span style={{ width: `${clock.d ? Math.min(100, (clock.t / clock.d) * 100) : 0}%` }} />
-        </div>
-        <div className="watch-buttons">
-          <span className="watch-time">
-            {fmt(clock.t)} / {fmt(clock.d)}
-          </span>
-          <button className="tool" onClick={w.prev} aria-label="Previous video" disabled={state.i === 0}>
-            <Icon name="back" size={18} />
+      {/* Controls sit on the video itself, like YouTube's: no bar, no extra space. They hide with the rest of the
+          controls; while paused the big play button stays, so anyone can start it again. Stop is in the top bar. */}
+      {!blocked && (
+        <div className={`watch-ctl ${state.playing ? "" : "paused"}`}>
+          <button className="watch-skip" onClick={w.prev} aria-label="Previous video" disabled={state.i === 0}>
+            <Icon name="prev" size={22} />
           </button>
-          <button className="tool watch-play" onClick={w.toggle} aria-label={state.playing ? "Pause for everyone" : "Play for everyone"}>
-            <Icon name={state.playing ? "pause" : "play"} size={22} />
+          <button className="watch-play" onClick={w.toggle} aria-label={state.playing ? "Pause for everyone" : "Play for everyone"}>
+            <Icon name={state.playing ? "pause" : "play"} size={30} />
           </button>
-          <button className="tool" onClick={w.next} aria-label="Next video" disabled={state.i + 1 >= state.queue.length}>
-            <Icon name="next" size={18} />
-          </button>
-          <span className="watch-count">
-            {state.i + 1}/{state.queue.length}
-            {item?.by ? ` · from ${item.by}` : ""}
-          </span>
-          <button className="tool danger" onClick={w.close} aria-label="Stop watching for everyone" title="Stop watching for everyone">
-            <Icon name="close" size={18} />
+          <button className="watch-skip" onClick={w.next} aria-label="Next video" disabled={state.i + 1 >= state.queue.length}>
+            <Icon name="next" size={22} />
           </button>
         </div>
+      )}
+      <div className="watch-scrub" title={item?.by ? `Added by ${item.by}` : undefined}>
+        <span className="watch-time">{fmt(shownT)}</span>
+        <div
+          className={`watch-progress ${scrub !== null ? "scrubbing" : ""}`}
+          onPointerDown={scrubStart}
+          onPointerMove={scrubMove}
+          onPointerUp={scrubEnd}
+          onPointerCancel={() => setScrub(null)}
+          role="slider"
+          aria-label="Position"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(clock.d)}
+          aria-valuenow={Math.round(shownT)}
+        >
+          <span style={{ width: `${clock.d ? Math.min(100, (shownT / clock.d) * 100) : 0}%` }} />
+        </div>
+        <span className="watch-time">{fmt(clock.d)}</span>
       </div>
     </section>
   );
@@ -418,6 +473,17 @@ export function WatchSheet({ w, onClose }: { w: Watch; onClose: () => void }) {
             </li>
           ))}
         </ol>
+      )}
+      {state.queue.length > 0 && (
+        <button
+          className="secondary watch-stop-all"
+          onClick={() => {
+            w.close();
+            onClose();
+          }}
+        >
+          <Icon name="close" size={16} /> Stop watching for everyone
+        </button>
       )}
     </aside>
   );
