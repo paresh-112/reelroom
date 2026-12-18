@@ -9,7 +9,9 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -18,11 +20,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /** The ReelRoom website in a WebView, plus the native extras the website can't do on Android. */
 class MainActivity : ComponentActivity() {
@@ -33,6 +41,9 @@ class MainActivity : ComponentActivity() {
     private var loadFailed = false
     private var pendingWebPermission: PermissionRequest? = null
     private var pendingShare: JSONObject? = null
+    /** What the page shows full screen (movie mode's "Full screen"), laid over the WebView. */
+    private var fullScreenView: View? = null
+    private var fullScreenDone: WebChromeClient.CustomViewCallback? = null
 
     private val prefs by lazy { getSharedPreferences("reelroom", MODE_PRIVATE) }
     private val updater by lazy { Updater(this) }
@@ -88,6 +99,10 @@ class MainActivity : ComponentActivity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) = runOnUiThread { onWebPermission(request) }
+
+                // element.requestFullscreen(): without these the WebView ignores it.
+                override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) = enterFullScreen(view, callback)
+                override fun onHideCustomView() = exitFullScreen()
             }
             addJavascriptInterface(Bridge(), "ReelRoomAndroid")
         }
@@ -95,11 +110,20 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else moveTaskToBack(true) // keep the call alive
+                when {
+                    fullScreenView != null -> exitFullScreen()
+                    web.canGoBack() -> web.goBack()
+                    else -> moveTaskToBack(true) // keep the call alive
+                }
             }
         })
 
-        ShareBus.listener = { type, detail -> runOnUiThread { dispatch(type, detail) } }
+        ShareBus.listener = { type, detail ->
+            runOnUiThread {
+                if (type == "leave") keepScreenOn(false) // "Leave" in the notification
+                dispatch(type, detail)
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
             askPermissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
@@ -107,7 +131,8 @@ class MainActivity : ComponentActivity() {
 
         if (siteUrl.isNotEmpty()) openSite(siteUrl) // known address: open at once, refresh it in the background
         refreshSiteAddress()
-        updater.check()
+        updater.check(manual = fromUpdateNotification(intent))
+        UpdateWorker.schedule(this)
     }
 
     // ------------------------------------------------------------------ website address
@@ -151,13 +176,25 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
     override fun onResume() {
         super.onResume()
         updater.resumePending()
+        updater.checkIfDue()
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (fromUpdateNotification(intent)) updater.check(manual = true)
         intent.data?.takeIf { sameSite(it) }?.let { web.loadUrl(it.toString()) }
             ?: run { pendingLink = intent.data }
     }
@@ -185,6 +222,44 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareFailed(message: String) = dispatch("error", JSONObject().put("message", message))
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    /** Opened by tapping "Update available" (not reopened later from the recent apps list). */
+    private fun fromUpdateNotification(i: Intent?) = i != null &&
+        i.getBooleanExtra(UpdateWorker.EXTRA_SHOW_UPDATE, false) &&
+        (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+
+    /** In a call the screen stays on, like in Chrome (the WebView has no Screen Wake Lock API). */
+    private fun keepScreenOn(on: Boolean) =
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+    // ------------------------------------------------------------------ full screen for the page
+
+    private fun enterFullScreen(view: View, done: WebChromeClient.CustomViewCallback) {
+        if (fullScreenView != null) return done.onCustomViewHidden()
+        fullScreenView = view
+        fullScreenDone = done
+        (window.decorView as ViewGroup).addView(
+            view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            // Immersive and sticky: a swipe shows the bars for a moment, then they hide again.
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    /** Back press, or the page left full screen. Tells the page too (its fullscreenchange fires). */
+    private fun exitFullScreen() {
+        val view = fullScreenView ?: return
+        fullScreenView = null
+        (window.decorView as ViewGroup).removeView(view)
+        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        fullScreenDone?.onCustomViewHidden()
+        fullScreenDone = null
+    }
 
     // ------------------------------------------------------------------ camera & mic for the page
 
@@ -265,6 +340,8 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun appVersion(): String = BuildConfig.VERSION_NAME
 
+        @JavascriptInterface fun appVersionCode(): Int = BuildConfig.VERSION_CODE
+
         @JavascriptInterface fun isSharing(): Boolean = ShareBus.sharing
 
         @JavascriptInterface fun startShare(json: String) = runOnUiThread {
@@ -285,9 +362,39 @@ class MainActivity : ComponentActivity() {
         /** The page joined or left a room: keep the app alive in the background while in one. */
         @JavascriptInterface fun setInRoom(inRoom: Boolean) = runOnUiThread {
             if (!pageIsOurs()) return@runOnUiThread
+            keepScreenOn(inRoom)
             CallService.send(this@MainActivity, if (inRoom) CallService.ACTION_ROOM else CallService.ACTION_LEAVE)
         }
 
         @JavascriptInterface fun openSettings() = runOnUiThread { if (pageIsOurs()) showSettings() }
+
+        /** Same as Settings → "Check for updates". */
+        @JavascriptInterface fun checkForUpdate() = runOnUiThread { if (pageIsOurs()) updater.check(manual = true) }
+
+        /** Saves a `data:image/png;base64,…` (or jpeg) picture to the gallery, in Pictures/ReelRoom. Up to 15 MB. */
+        @JavascriptInterface fun saveImage(dataUrl: String, fileName: String) = runOnUiThread {
+            if (!pageIsOurs()) return@runOnUiThread
+            thread(name = "save-image") { // decoding a big picture takes a moment: not on the page's thread
+                val ok = ImageSaver.parse(dataUrl, fileName)?.let { ImageSaver.save(applicationContext, it) } == true
+                runOnUiThread { toast(if (ok) "Saved to Photos" else "Couldn't save") }
+            }
+        }
+
+        /** Android's share sheet (WhatsApp, Messages…): the WebView has no navigator.share. */
+        @JavascriptInterface fun shareText(text: String, url: String) = runOnUiThread {
+            if (!pageIsOurs()) return@runOnUiThread
+            val t = text.trim()
+            val u = url.trim()
+            val message = (if (u.isEmpty() || t.contains(u)) t else if (t.isEmpty()) u else "$t\n$u").take(4000)
+            if (message.isEmpty()) return@runOnUiThread
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+            runCatching { startActivity(Intent.createChooser(send, null)) }
+        }
+    }
+
+    companion object {
+        /** True while the app is on screen: the background update check then leaves it to the dialog. */
+        @Volatile var visible = false
+            private set
     }
 }

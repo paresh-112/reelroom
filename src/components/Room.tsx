@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter } from "next/navigation";
 import { Call, type CallView, type PeerView } from "@/lib/call";
 import { canShareScreen } from "@/lib/media";
-import { isAndroidApp } from "@/lib/androidBridge";
+import { android, isAndroidApp } from "@/lib/androidBridge";
+import { ANDROID_APP_ON } from "@/lib/features";
 import { hasCrypto, loadIdentity, lsGet, lsSet, parseRoomId, type Identity } from "@/lib/crypto";
 import { MAX_COUPLE, MAX_PEOPLE, loadHostRec, saveHostRec } from "@/lib/secure";
 import { COLORS, DrawStore } from "@/lib/draw";
@@ -37,7 +38,7 @@ import type { DuckStrength } from "@/lib/duck";
 
 export type Theme = "couple" | "friends";
 type Boot = { kind: "insecure" } | { kind: "ready"; role: "host" | "guest"; ident: Identity; theme: Theme };
-type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo" | "tray" | "anim" | "fx" | "watch";
+type Panel = null | "more" | "mixer" | "people" | "cards" | "chat" | "goodnight" | "board" | "photo" | "tray" | "anim" | "fx" | "watch" | "getapp";
 
 const themeClass = (t: Theme) => (t === "couple" ? "theme-couple" : "");
 
@@ -309,6 +310,8 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   async function invite() {
     // Only the theme goes in the link; keys never do.
     const url = `${window.location.origin}/room/${roomId}?t=${theme}`;
+    // Android app: its own share sheet (the app's WebView has no navigator.share).
+    if (android.shareText("Watch reels with me", url)) return;
     // Phones: the share sheet (WhatsApp etc.). Laptops: just copy the link.
     if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
       await navigator.share({ title: "Watch reels with me", url }).catch(() => {});
@@ -698,6 +701,25 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
         />
       )}
       {panel === "watch" && <WatchSheet w={watch} onClose={() => setPanel(null)} />}
+      {panel === "getapp" && (
+        <aside className="sheet getapp" aria-label="Share your phone screen">
+          <div className="sheet-head">
+            <strong>📱 Share your phone screen</strong>
+            <button className="ghost" onClick={() => setPanel(null)}>
+              Close
+            </button>
+          </div>
+          <p>
+            Phone browsers can&apos;t share the screen (Google Meet works the same way: it needs its app). The free{" "}
+            <strong>ReelRoom Android app</strong> shares your screen and its sound, Instagram reels too.
+          </p>
+          {/* A new tab, so this call keeps going. */}
+          <a className="primary" href="/download" target="_blank" rel="noopener">
+            Get the Android app
+          </a>
+          <p className="hint">Or tap 📺 to watch a YouTube link together right here.</p>
+        </aside>
+      )}
       {panel === "more" && (
         <MoreMenu
           v={v}
@@ -842,7 +864,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           // Phone browsers can't share their screen: say how to do it instead of hiding the option.
           <button
             className="round unavailable"
-            onClick={() => toasts.push("Phones can't share their screen from a browser. Share from a laptop in Chrome or Edge, or tap 📺 to watch a YouTube link together", 5000)}
+            onClick={() =>
+              // Android: the free app can share the phone screen. iPhone: a laptop, or Watch together.
+              ANDROID_APP_ON && /Android/i.test(navigator.userAgent)
+                ? toggle("getapp")
+                : toasts.push("Phones can't share their screen from a browser. Share from a laptop in Chrome or Edge, or tap 📺 to watch a YouTube link together", 5000)
+            }
             aria-label="Share screen (not available on this phone)"
             title="Share screen from a laptop in Chrome or Edge"
           >

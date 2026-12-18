@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { COLORS, paint, type DrawStore, type Layer } from "@/lib/draw";
+import { saveImageFile } from "@/lib/androidBridge";
 
 export type Pen = { color: string; width: number; eraser: boolean };
 
@@ -208,11 +209,6 @@ export function saveBoardPng(store: DrawStore, w = 1200, h = 900) {
   paint(layerCv.getContext("2d")!, w, h, "b", store.strokes.b, 0);
   ctx.drawImage(layerCv, 0, 0);
   cv.toBlob((b) => {
-    if (!b) return;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(b);
-    a.download = `reelroom-doodle-${new Date().toISOString().slice(0, 10)}.png`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    if (b) saveImageFile(b, `reelroom-doodle-${new Date().toISOString().slice(0, 10)}.png`); // gallery in the Android app
   }, "image/png");
 }

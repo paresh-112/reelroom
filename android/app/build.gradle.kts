@@ -73,6 +73,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.webkit:webkit:1.18.0")
+    // Background check for updates (about twice a day) that posts a notification.
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // JVM unit tests (room crypto against vectors made by the web code). org.json: android.jar's copy is a stub.
     testImplementation("junit:junit:4.13.2")

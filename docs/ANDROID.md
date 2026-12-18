@@ -26,12 +26,14 @@ No Play Store needed. You download it from the ReelRoom website.
 
 ## 2. First time you open it
 
-- **Notifications: Allow.** While you're in a room, a notification shows **Stop sharing** and **Leave**.
+- **Notifications: Allow.** While you're in a room, a notification shows **Stop sharing** and **Leave**, and
+  you're told when a new version of the app is ready.
 - Join a room and allow the **camera** and **microphone**.
 
 ## 3. Join a room
 
-1. Open the **link** your friend (the host) sent you. It opens in the app.
+1. Open the **link** your friend (the host) sent you. It opens in the app (app 1.1.0 or newer; 1.0.0 opens it
+   in Chrome).
 2. Type your name and tap **Ask to join**. You wait on a screen until the host lets you in: your camera and
    microphone start only after that.
 3. When the host taps **Admit**, you're in. If the host used **Remember this person**, you'll be let in
@@ -68,12 +70,26 @@ Use **Pause** in the app to mute it for yourself.
 
 ![Listen mode](android/15-listen-mode.png)
 
-## 6. Updates
+## 6. Also works in the app (1.1.0+)
 
-When a new version is out, the app shows **Update available**. Tap **Update**, then **Update** again in
-Android's window (and **More details → Install without scanning** if Play Protect asks).
-The first time, Android asks you to allow ReelRoom to install updates: turn on **Allow from this source**
-and come back. The update continues by itself.
+- **Save** memory photos and doodle boards: they go to your gallery, in **Pictures/ReelRoom**.
+- **Share an invite** to WhatsApp or any app with Android's share sheet.
+- **Full screen** in movie mode (press Back to leave it).
+- The screen **stays on** during a call, and heart / strike effects **vibrate**.
+
+## 7. Updates
+
+When a new version is out, you hear about it two ways:
+
+- **In the app:** **Update available** shows when you open it, and again every few hours if you keep it open.
+  The website can also start this check (Settings → **Check for updates** does the same).
+- **Even when the app is closed:** about twice a day the app checks in the background and posts a notification
+  *"ReelRoom 1.2.0 is ready. Tap to update."* once per new version (only if notifications are allowed).
+  Tapping it opens the app on **Update available**.
+
+Tap **Update**, then **Update** again in Android's window (and **More details → Install without scanning** if
+Play Protect asks). The first time, Android asks you to allow ReelRoom to install updates: turn on
+**Allow from this source** and come back. The update continues by itself. Your rooms and settings stay.
 
 ![Update](android/16-update-available.png)
 
@@ -91,6 +107,14 @@ and come back. The update continues by itself.
 
 - Code: `android/` (Kotlin). The website runs inside the app; phone screen sharing is native WebRTC
   (`SharePeer.kt`) that joins the room as an extra participant "<name>'s phone".
+- The page talks to the app through `window.ReelRoomAndroid` (`MainActivity.Bridge`, web side
+  `src/lib/androidBridge.ts`). Since 1.1.0: `saveImage(dataUrl, fileName)`, `shareText(text, url)`,
+  `checkForUpdate()`, `appVersionCode()`. Keep the old methods unchanged: the website must still work with 1.0.0.
+- Updates: `Updater.kt` (dialog: on start, then at most every 6 hours on resume) and `UpdateWorker.kt`
+  (WorkManager, every 12 hours with a network: one notification per new `versionCode`). Both read
+  `version.json` from `reelroom-releases`.
+- Invite links (`https://reelroom1.vercel.app/room/…`) open the app through a verified App Link. It needs the
+  site's `/.well-known/assetlinks.json` with package `app.reelroom` and the release key's SHA-256 fingerprint.
 - Build a release: `scripts/build-apk.sh <versionName> <versionCode> ""` → `dist/reelroom.apk`,
   `dist/reelroom.apk.sha256`, `dist/version.json`. Raise `versionCode` every release. The website address is
   not built in: the app reads it from `site.json` in `reelroom-releases` (see docs/RELEASE.md). For local testing
