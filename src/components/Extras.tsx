@@ -266,12 +266,14 @@ export function GoodnightOverlay({ remain, onWake }: { remain: number | null; on
 // ---------------------------------------------------------------- chat
 
 export type ChatMsg = { id: number; name: string; mine: boolean; text: string };
-export function useChat(call: Call, open: boolean) {
+export function useChat(call: Call, open: boolean, onNew?: (name: string, text: string) => void) {
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [unread, setUnread] = useState(0);
   const n = useRef(0);
   const openRef = useRef(open);
   openRef.current = open;
+  const onNewRef = useRef(onNew);
+  onNewRef.current = onNew;
   useEffect(() => {
     if (open) setUnread(0);
   }, [open]);
@@ -281,7 +283,10 @@ export function useChat(call: Call, open: boolean) {
         const text = typeof p?.t === "string" ? p.t.slice(0, 500) : "";
         if (!text.trim()) return;
         setMsgs((l) => [...l.slice(-199), { id: ++n.current, name: from.name, mine: false, text }]);
-        if (!openRef.current) setUnread((u) => u + 1);
+        if (!openRef.current) {
+          setUnread((u) => u + 1);
+          onNewRef.current?.(from.name, text);
+        }
       }),
     [call],
   );

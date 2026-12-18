@@ -750,23 +750,49 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
   background: rgba(12, 10, 18, 0.8); border: 1px solid var(--line-strong); max-width: calc(100% - 32px);
 }
 .watch-note.tap { background: var(--grad); border: 0; animation: drop-in 0.3s ease both; }
-.watch-bar {
-  position: absolute; left: 50%; translate: -50% 0; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 70px); z-index: 4;
-  width: min(560px, calc(100% - 20px)); padding: 10px 12px; border-radius: 18px; display: flex; flex-direction: column; gap: 8px;
-  background: rgba(14, 12, 20, 0.78); border: 1px solid var(--line-strong); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
-  transition: opacity 0.3s, transform 0.3s;
+/* controls on the video itself, like YouTube's: no card, no extra space, hidden with the rest of the controls */
+.watch-ctl {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 4; display: flex; align-items: center; gap: 22px;
+  pointer-events: none; transition: opacity 0.3s;
 }
-.call.chrome-hidden .watch-bar { opacity: 0; pointer-events: none; transform: translateY(14px); }
-.watch-progress { height: 28px; margin: -6px 0; display: flex; align-items: center; cursor: pointer; touch-action: none; }
-.watch-progress::before { content: ""; position: absolute; }
-.watch-progress { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 4px no-repeat; border-radius: 2px; }
+.watch-ctl button {
+  pointer-events: auto; border: 0; border-radius: 50%; color: #fff; display: grid; place-items: center;
+  background: rgba(10, 8, 16, 0.5); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
+}
+.watch-ctl .watch-skip { width: 48px; height: 48px; }
+.watch-ctl .watch-play { width: 68px; height: 68px; background: rgba(255, 79, 123, 0.88); }
+.watch-ctl button:disabled { opacity: 0.3; pointer-events: none; }
+.watch-scrub {
+  position: absolute; left: 50%; translate: -50% 0; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 66px); z-index: 4;
+  width: min(720px, calc(100% - 28px)); display: flex; align-items: center; gap: 10px; transition: opacity 0.3s;
+  color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+/* hidden with the top bar and dock; a paused video keeps its play button so anyone can start it again */
+.call.chrome-hidden .watch-scrub, .call.chrome-hidden .watch-ctl:not(.paused) { opacity: 0; }
+.call.chrome-hidden .watch-scrub, .call.chrome-hidden .watch-ctl:not(.paused) button { pointer-events: none; }
+.watch-progress { flex: 1; height: 28px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+.watch-progress { background: linear-gradient(rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.35)) center / 100% 4px no-repeat; border-radius: 2px; }
 .watch-progress span { display: block; height: 4px; border-radius: 2px; background: var(--grad); }
-.watch-buttons { display: flex; align-items: center; gap: 6px; }
-.watch-time, .watch-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.watch-time { margin-right: auto; }
-.watch-count { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
-.watch-play { width: 46px; height: 46px; border-radius: 50%; background: var(--grad); border: 0; color: #fff; }
-.watch-buttons .tool:disabled { opacity: 0.35; }
+.watch-progress.scrubbing, .watch-progress:hover { background-size: 100% 6px; }
+.watch-progress.scrubbing span, .watch-progress:hover span { height: 6px; }
+/* Solid black over the bars above and below a 16:9 video, where YouTube puts its title and logo. Sized to the bars,
+   so no picture is ever covered (a stage that the video fills gets no bars at all). */
+.watch-mask {
+  position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; background: #000;
+  height: min(64px, max(0px, calc((100% - 56.25vw) / 2)));
+}
+.watch-mask.top { top: 0; }
+.watch-mask.bottom { bottom: 0; }
+.watch-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* top bar: which video, and Stop for everyone */
+.topbar > .badge.watch-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; overflow: visible; padding-right: 3px; }
+.wb-stop {
+  width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255, 59, 48, 0.2); color: #ffb4bd; border: 0;
+}
+.wb-stop.ask { width: auto; padding: 0 9px; border-radius: 999px; background: #ff3b30; color: #fff; font-size: 12px; font-weight: 700; }
+.watch-stop-all { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; color: #ffb4bd; }
 .watch-sheet .row input { flex: 1 1 auto; }
 .watch-sheet .row > button { flex: 0 0 auto; }
 .watch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 40dvh; overflow: auto; }
@@ -776,7 +802,11 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
 .watch-item img { width: 88px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; flex: 0 0 auto; background: #000; }
 .watch-item span { display: flex; flex-direction: column; font-weight: 600; font-size: 14px; min-width: 0; }
 .watch-item small { color: var(--muted); font-weight: 500; }
-@media (max-width: 440px) { .watch-bar { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px); } .watch-count { display: none; } }
+@media (max-width: 440px) {
+  .watch-scrub { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 60px); }
+  .watch-ctl { gap: 18px; }
+  .wb-text { display: none; }
+}
 
 /* couple rooms: a minimized partner stays a small live face (never hidden) */
 .face.small { border-radius: 16px; }
@@ -818,7 +848,9 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
   box-shadow: 0 12px 30px hsl(var(--hue, 340) 70% 40% / 0.4); color: #fff; font-weight: 800;
 }
 .faces-call .face:not(.small) .label { left: 10px; bottom: 10px; padding: 5px 10px; font-size: 12.5px; }
-.faces-call .face:not(.small) .status { left: auto; top: 10px; right: 10px; font-size: 11px; }
+/* status pills sit low in the middle of the face, clear of the bubble buttons at the top and the name at the bottom */
+.face .status { top: auto; left: 50%; right: auto; bottom: 30px; translate: -50% 0; max-width: calc(100% - 12px); text-align: center; }
+.faces-call .face:not(.small) .status { bottom: 46px; font-size: 11px; }
 .face .clock {
   position: absolute; right: 8px; bottom: 8px; font-size: 12px; background: rgba(0, 0, 0, 0.55);
   padding: 3px 8px; border-radius: 999px; z-index: 2;
@@ -838,5 +870,8 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
     background: linear-gradient(135deg, transparent 60%, rgba(255, 255, 255, 0.8) 60% 65%, transparent 65% 75%, rgba(255, 255, 255, 0.8) 75% 80%, transparent 80%);
   }
   .face.min .face-resize { display: none; }
+  /* bubble buttons big enough for a finger (small bubbles keep them a bit smaller so they still fit) */
+  .bubble-tool { width: 34px; height: 34px; font-size: 16px; }
+  .face.small .bubble-tool { width: 28px; height: 28px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { .face.connecting::before { animation: none; } }
