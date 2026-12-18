@@ -179,7 +179,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   position: absolute; pointer-events: auto; aspect-ratio: 3 / 4; border-radius: 18px; overflow: hidden;
   background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   outline: 3px solid transparent; touch-action: none; user-select: none; cursor: grab;
-  transition: outline-color 0.15s, width 0.2s, left 0.2s, top 0.2s;
+  transition: outline-color 0.15s, width 0.2s, height 0.2s, left 0.2s, top 0.2s;
   animation: bubble-in 0.3s ease;
 }
 .face:active { cursor: grabbing; }
@@ -567,6 +567,11 @@ input:not([type]):focus, input[type="text"]:focus { outline: none; border-color:
   .round.leave .lbl { display: none; }
   .controls .sep { margin: 0; }
 }
+/* small phones: Share screen and Watch together both sit in the dock, so the buttons shrink a little to fit one row */
+@media (max-width: 380px) {
+  .round { width: 40px; height: 40px; }
+  .round.leave { width: 40px; }
+}
 .call.movie .controls {
   left: 50%; right: auto; bottom: max(14px, env(safe-area-inset-bottom)); padding: 6px; translate: -50% 0;
   background: rgba(14, 12, 20, 0.72); transition: opacity 0.3s, transform 0.3s;
@@ -780,3 +785,58 @@ input.invalid { border-color: #ff8a8a !important; box-shadow: 0 0 0 4px rgba(255
 .face.small .bubble-tool:first-child { display: none; }
 .face.small .label { font-size: 10px; padding: 1px 6px; left: 4px; bottom: 4px; }
 .face.small .face-resize { display: none; }
+
+/* a friend switched apps: their last picture is frozen, so dim it and say so calmly (not a warning) */
+.face.away video { opacity: 0.35; filter: grayscale(1); transition: opacity 0.3s; }
+.status.soft { color: #e8e4f4; border-color: rgba(255, 255, 255, 0.18); }
+
+/* sound settings: how much quieter the reels get while someone talks */
+.duck-strength { display: flex; flex-direction: column; gap: 6px; margin-top: -6px; }
+
+/* ---------- floating faces everywhere ---------- */
+/* normal call: the faces layer fills the space between the top bar and the dock */
+.float-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.float-stage > .empty { position: absolute; inset: 0; }
+/* the dock always stays above the faces, so it can be tapped even if a bubble is dragged under it */
+.call:not(.movie) > .controls { position: relative; z-index: 3; }
+.faces { overflow: hidden; }
+.face { container-type: size; }
+.face.dragging { transition: none; cursor: grabbing; }
+/* avatars grow with their bubble */
+.faces .face .avatar {
+  position: absolute; inset: 0; margin: auto; width: clamp(32px, 34cqmin, 128px); height: auto; aspect-ratio: 1;
+  font-size: clamp(14px, 14cqmin, 52px);
+}
+.faces-call .face {
+  border-radius: 20px; background: linear-gradient(160deg, var(--panel-2), var(--panel)); border: 1px solid var(--line);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+.faces-call .face.small { border: 2px solid rgba(255, 255, 255, 0.18); }
+.faces-call .face.min { border-radius: 50%; background: var(--grad); border: 2px solid rgba(255, 255, 255, 0.5); }
+.faces-call .face .avatar {
+  background: linear-gradient(135deg, hsl(var(--hue, 340) 75% 58%), hsl(calc(var(--hue, 340) + 40) 80% 52%));
+  box-shadow: 0 12px 30px hsl(var(--hue, 340) 70% 40% / 0.4); color: #fff; font-weight: 800;
+}
+.faces-call .face:not(.small) .label { left: 10px; bottom: 10px; padding: 5px 10px; font-size: 12.5px; }
+.faces-call .face:not(.small) .status { left: auto; top: 10px; right: 10px; font-size: 11px; }
+.face .clock {
+  position: absolute; right: 8px; bottom: 8px; font-size: 12px; background: rgba(0, 0, 0, 0.55);
+  padding: 3px 8px; border-radius: 999px; z-index: 2;
+}
+.face .duo-swap { right: auto; left: 6px; }
+.face .tile-remove { z-index: 4; }
+.face.connecting::before {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%);
+  background-size: 250% 100%; animation: shimmer 1.4s linear 10; /* stops after ~14s */
+}
+.face-resize { z-index: 4; }
+/* phones: the resize handle is always there and big enough for a thumb (pinch works too) */
+@media (pointer: coarse) {
+  .face-resize, .face.small .face-resize {
+    display: block; opacity: 0.85; width: 32px; height: 32px;
+    background: linear-gradient(135deg, transparent 60%, rgba(255, 255, 255, 0.8) 60% 65%, transparent 65% 75%, rgba(255, 255, 255, 0.8) 75% 80%, transparent 80%);
+  }
+  .face.min .face-resize { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .face.connecting::before { animation: none; } }

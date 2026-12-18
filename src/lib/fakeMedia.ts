@@ -13,6 +13,13 @@ type FakeConfig = {
   talking: boolean; // fake mic produces a tone (for speaking / ducking tests)
   noCamera: boolean; // no camera connected: NotFoundError, no videoinput listed
   noMic: boolean;
+  /** What permissions.query says for camera and mic ("prompt" = a phone dropped an "Allow this time" grant). */
+  permission: PermissionState;
+  /** A phone call has the mic: asking for it fails as busy (NotReadableError), or never answers at all. */
+  micBusy: boolean;
+  micHangs: boolean;
+  /** A video call has the camera: asking for it fails as busy. */
+  camBusy: boolean;
 };
 
 declare global {
@@ -26,6 +33,11 @@ declare global {
       /** Simulate the OS pausing (muting) or taking (ending) the live mic/camera, as a phone call does. */
       mute(kind: "audio" | "video", on: boolean): void;
       takeAway(kind: "audio" | "video"): void;
+      /** The fake camera stays "live" but stops giving new pictures, as some phones do after the background. */
+      freezeCamera(on: boolean): void;
+      /** Pretend the page went to the background (switching apps on a phone) or came back. Hiding also pauses the
+       *  videos, as phones do. */
+      setHidden(on: boolean): void;
     };
   }
 }
@@ -37,6 +49,7 @@ export function installFakeMedia() {
   if (!md?.getUserMedia) return; // insecure page: leave it as it is so that case can be tested
 
   let ctx: AudioContext | null = null;
+  const frozen = new WeakSet<MediaStreamTrack>(); // cameras that stopped drawing (a reopened camera draws again)
   const voiceGains: GainNode[] = [];
   const audio = () => (ctx ??= new AudioContext());
 
@@ -61,7 +74,9 @@ export function installFakeMedia() {
     const as = new URLSearchParams(window.location.search).get("as");
     const name = localStorage.getItem(`reelroom:name${as ? `:${as.toLowerCase()}` : ""}`) ?? "Test";
     let frame = 0;
+    let track: MediaStreamTrack | null = null;
     const timer = setInterval(() => {
+      if (track && frozen.has(track)) return; // no redraw: captureStream gives no new frames
       frame++;
       g.fillStyle = `hsl(${(frame * 5) % 360} 60% 35%)`;
       g.fillRect(0, 0, w, h);
@@ -70,7 +85,7 @@ export function installFakeMedia() {
       g.fillText(`${label} ${name}`, 16, h / 2);
       g.fillText(String(frame), 16, h / 2 + h / 6);
     }, 1000 / fps);
-    const track = canvas.captureStream(fps).getVideoTracks()[0];
+    track = canvas.captureStream(fps).getVideoTracks()[0];
     track.addEventListener("ended", () => clearInterval(timer));
     const stop = track.stop.bind(track);
     track.stop = () => {
@@ -88,6 +103,10 @@ export function installFakeMedia() {
     talking: false,
     noCamera: params.get("nocam") === "1",
     noMic: params.get("nomic") === "1",
+    permission: "granted",
+    micBusy: false,
+    micHangs: false,
+    camBusy: false,
   };
   const live: MediaStreamTrack[] = [];
   const changed = () => md.dispatchEvent(new Event("devicechange"));
@@ -129,14 +148,31 @@ export function installFakeMedia() {
     takeAway(kind: "audio" | "video") {
       unplug(kind); // the device is still there, so getting it back works
     },
+    freezeCamera(on: boolean) {
+      for (const t of live.filter((t) => t.kind === "video" && t.readyState === "live"))
+        if (on) frozen.add(t);
+        else frozen.delete(t);
+    },
+    setHidden(on: boolean) {
+      if (on) {
+        Object.defineProperty(document, "visibilityState", { get: () => "hidden", configurable: true });
+        Object.defineProperty(document, "hidden", { get: () => true, configurable: true });
+        document.querySelectorAll("video").forEach((v) => v.pause());
+      } else {
+        Reflect.deleteProperty(document, "visibilityState");
+        Reflect.deleteProperty(document, "hidden");
+      }
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
   });
 
-  // Fake devices count as already allowed, so auto-recovery can be tested without permission prompts.
+  // Fake devices count as already allowed (unless a test sets config.permission), so auto-recovery can be tested
+  // without permission prompts.
   const realQuery = navigator.permissions?.query?.bind(navigator.permissions);
   if (realQuery)
     navigator.permissions.query = (async (d: PermissionDescriptor) =>
       (d.name as string) === "camera" || (d.name as string) === "microphone"
-        ? ({ state: "granted" } as PermissionStatus)
+        ? ({ state: config.permission } as PermissionStatus)
         : realQuery(d)) as typeof navigator.permissions.query;
 
   md.enumerateDevices = async () => {
@@ -153,6 +189,9 @@ export function installFakeMedia() {
     if (config.denyUserMedia) throw new DOMException("Permission denied", "NotAllowedError");
     if ((c?.video && config.noCamera) || (c?.audio && config.noMic))
       throw new DOMException("Requested device not found", "NotFoundError");
+    if ((c?.audio && config.micBusy) || (c?.video && config.camBusy))
+      throw new DOMException("Could not start source", "NotReadableError");
+    if (c?.audio && config.micHangs) return new Promise<MediaStream>(() => {}); // never answers
     const out = new MediaStream();
     if (c?.video) out.addTrack(video("CAM", 320, 240, 15));
     if (c?.audio) {

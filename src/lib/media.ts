@@ -13,7 +13,8 @@ export const PRESETS = {
   },
 } as const;
 
-export const AUDIO_BITRATE = { mic: 32_000, screen: 64_000 };
+// Voice at 40 kbps: clearly better Opus speech than 32 kbps, still tiny next to video.
+export const AUDIO_BITRATE = { mic: 40_000, screen: 64_000 };
 
 export function cameraConstraints(q: Quality, facing: "user" | "environment"): MediaTrackConstraints {
   const p = PRESETS[q].cam;
