@@ -33,6 +33,7 @@ import {
 import { AnimPanel, FxSettings, StrikeLayer, StrikeNotes, StrikeTray, useStrikes } from "./Strikes";
 import { useWatch, WatchSheet, WatchStage } from "./Watch";
 import { LEGACY_FX } from "@/lib/strikes";
+import type { DuckStrength } from "@/lib/duck";
 
 export type Theme = "couple" | "friends";
 type Boot = { kind: "insecure" } | { kind: "ready"; role: "host" | "guest"; ident: Identity; theme: Theme };
@@ -342,8 +343,16 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
   const watching = !sharer && watch.state.queue.length > 0;
   /** Full-screen video with floating faces: a screen share or a shared link. */
   const theater = movie || watching;
-  const watchVolume = Math.min(100, v.reelsVolume * 100 * (v.duck && v.peers.some((p) => p.speaking) ? 0.3 : 1));
+  // Voice priority is added on top by the player itself, gliding in small steps (call.duckLevel).
+  const watchVolume = Math.min(100, v.reelsVolume * 100);
   const pageVisible = usePageVisible();
+  // Back from a phone call that sent us to the background: once, say how to keep the camera on next time.
+  const pushToast = toasts.push;
+  useEffect(() => {
+    if (!v.callTip) return;
+    pushToast("Tip: answer, then come back here, and your camera stays on during the call.", 7000);
+    call.clearCallTip();
+  }, [v.callTip, call, pushToast]);
 
   // ---- the small features ----
   const strikes = useStrikes({ call, v, people, couple, toast: toasts.push });
@@ -422,12 +431,9 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
 
   const [showMe, setShowMe] = useStored<boolean>("showMe", true);
   const [duoSwap, setDuoSwap] = useState(false);
-  const swapBtn = (
-    <button className="duo-swap" onClick={() => setDuoSwap((s) => !s)} aria-label="Swap the big and small picture" title="Swap">
-      <Icon name="flip" size={16} />
-    </button>
-  );
-  const faces = useFaceLayout();
+  // Floating faces remember their spots separately for the normal call and for movie mode.
+  const callFaces = useFaceLayout("faces:call");
+  const faces = useFaceLayout("faces");
   const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     const on = () => setFullscreen(!!document.fullscreenElement);
@@ -490,7 +496,23 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Icon name="sound" size={18} /> Tap to turn on sound
           </button>
         )}
-        {v.interrupted && <div className="banner warn">Paused by another call, will resume automatically.</div>}
+        {(v.camNeedsTap || v.micNeedsTap) && (
+          // The browser dropped the permission while we were away: a tap may ask for it again.
+          <button className="banner" onClick={() => call.resumeMedia()}>
+            <Icon name={v.camNeedsTap ? "cam" : "mic"} size={18} /> Tap to turn your{" "}
+            {v.camNeedsTap && v.micNeedsTap ? "camera and mic" : v.camNeedsTap ? "camera" : "mic"} back on
+          </button>
+        )}
+        {v.camPaused ? (
+          <div className="banner warn">Paused by another call, will resume automatically.</div>
+        ) : v.voicePaused ? (
+          // A phone call has the mic. The camera stays on (Android: answer, then come back here).
+          <div className="banner warn">
+            {v.camOn
+              ? "You're on a phone call: your camera is still on and your voice will come back by itself."
+              : "You're on a phone call: your voice will come back by itself."}
+          </div>
+        ) : null}
         {inviteLink && (
           <div className="banner warn invite-link">
             <span>Copy this link and send it to your friends:</span>
@@ -552,7 +574,7 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
             <Video stream={sharer!.stream} fit="contain" className="stage-video" />
           </section>
           {store && <DrawCanvas store={store} layer="m" active={drawOn} pen={pen} className="draw-overlay" />}
-          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
+          <Faces v={v} mode="theater" showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
           {drawOn && store && (
             <div className="draw-dock">
               <DrawBar
@@ -572,40 +594,12 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
         </>
       ) : watching ? (
         <>
-          <WatchStage w={watch} volume={watchVolume} onTap={poke} />
-          <Faces v={v} showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
+          <WatchStage w={watch} volume={watchVolume} duck={call.duckLevel} onTap={poke} />
+          <Faces v={v} mode="theater" showMe={showMe} myInitial={myInitial} faces={faces} onStrike={strikes.openFace} couple={couple} />
         </>
       ) : (
-        <section
-          className={
-            people.length === 1
-              ? `tiles duo ${duoSwap ? "swap" : ""}` /* two people: the other person fills the screen, you're a small picture */
-              : `tiles n${Math.max(2, people.length + 1)}` /* the "Waiting for friends" box counts as a cell */
-          }
-        >
-
-          <Tile
-            self
-            faceId={v.selfId}
-            onFace={() => strikes.openFace(v.selfId)}
-            name={isHost ? "You 👑" : "You"}
-            initial={myInitial}
-            camOn={v.camOn && !v.listenMode}
-            micOn={v.micOn}
-            stream={v.localCam}
-            mirror={v.facing === "user"}
-            extra={people.length === 1 && !duoSwap ? swapBtn : null}
-          />
-          {people.map((p) => (
-            <PeerTile
-              key={p.id}
-              extra={people.length === 1 && duoSwap ? swapBtn : null}
-              p={v.listenMode ? { ...p, camOn: false } : p}
-              clock={thereTime(p.tz, now)}
-              onFace={() => strikes.openFace(p.id)}
-              onRemove={isHost && !p.host ? () => void call.kick(p.id) : undefined}
-            />
-          ))}
+        // Normal call: every face floats over the call background. Until moved it looks like the old tiles.
+        <section className="float-stage">
           {people.length === 0 && (
             <div className="empty">
               <span className="empty-orbs" aria-hidden="true">
@@ -618,6 +612,20 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
               </button>
             </div>
           )}
+          <Faces
+            v={v}
+            mode="call"
+            showMe={showMe}
+            myInitial={myInitial}
+            faces={callFaces}
+            onStrike={strikes.openFace}
+            couple={couple}
+            isHost={isHost}
+            now={now}
+            onRemove={(id) => void call.kick(id)}
+            swap={duoSwap}
+            onSwap={() => setDuoSwap((s) => !s)}
+          />
         </section>
       )}
 
@@ -627,7 +635,10 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           v={v}
           showMe={showMe}
           setShowMe={setShowMe}
-          resetLayout={faces.reset}
+          resetLayout={() => {
+            faces.reset();
+            callFaces.reset();
+          }}
           onClose={() => setPanel(null)}
         />
       )}
@@ -729,22 +740,39 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
 
       <nav className="controls">
         <button
-          className={`round ${v.micOn ? "" : v.micWaiting ? "waiting" : "off"}`}
-          onClick={() => call.setMic(!(v.micOn || v.micWaiting))}
-          aria-label={v.micWaiting ? "Waiting for microphone (tap to cancel)" : v.micOn ? "Mute mic" : "Unmute mic"}
-          title={v.micWaiting ? "Waiting for a microphone" : undefined}
+          className={`round ${v.micNeedsTap ? "waiting" : v.micOn ? "" : v.micWaiting ? "waiting" : "off"}`}
+          onClick={() => (v.micNeedsTap ? call.resumeMedia() : call.setMic(!(v.micOn || v.micWaiting)))}
+          aria-label={
+            v.micNeedsTap
+              ? "Turn your mic back on"
+              : v.micWaiting
+              ? "Waiting for microphone (tap to cancel)"
+              : v.micOn
+              ? "Mute mic"
+              : "Unmute mic"
+          }
+          title={v.micNeedsTap ? "Tap to turn your mic back on" : v.micWaiting ? "Waiting for a microphone" : undefined}
         >
           <Icon name={v.micOn || v.micWaiting ? "mic" : "micOff"} />
         </button>
         <button
-          className={`round ${v.camOn ? "" : v.camWaiting ? "waiting" : "off"}`}
-          onClick={() => call.setCam(!(v.camOn || v.camWaiting))}
-          aria-label={v.camWaiting ? "Waiting for camera (tap to cancel)" : v.camOn ? "Turn camera off" : "Turn camera on"}
-          title={v.camWaiting ? "Waiting for a camera" : undefined}
+          className={`round ${v.camNeedsTap ? "waiting" : v.camOn ? "" : v.camWaiting ? "waiting" : "off"}`}
+          onClick={() => (v.camNeedsTap ? call.resumeMedia() : call.setCam(!(v.camOn || v.camWaiting)))}
+          aria-label={
+            v.camNeedsTap
+              ? "Turn your camera back on"
+              : v.camWaiting
+              ? "Waiting for camera (tap to cancel)"
+              : v.camOn
+              ? "Turn camera off"
+              : "Turn camera on"
+          }
+          title={v.camNeedsTap ? "Tap to turn your camera back on" : v.camWaiting ? "Waiting for a camera" : undefined}
         >
           <Icon name={v.camOn || v.camWaiting ? "cam" : "camOff"} />
         </button>
-        {shareSupported && (
+        {/* Share screen and Watch together are both always in the dock, in couple and friends rooms alike. */}
+        {shareSupported ? (
           <button
             className={`round ${isSharing ? "active" : ""}`}
             onClick={() => (isSharing ? stopShare() : startShare(false))}
@@ -753,19 +781,25 @@ function InCall({ call, roomId, theme }: { call: Call; roomId: string; theme: Th
           >
             <Icon name={isSharing ? "stop" : "screen"} />
           </button>
-        )}
-        {!shareSupported && (
+        ) : (
           // Phone browsers can't share their screen: say how to do it instead of hiding the option.
-          // ...but they can watch a YouTube link together.
           <button
-            className={`round ${panel === "watch" ? "active" : ""}`}
-            onClick={() => toggle("watch")}
-            aria-label="Watch a link together"
-            title="Watch a YouTube or Shorts link together"
+            className="round unavailable"
+            onClick={() => toasts.push("Phones can't share their screen from a browser. Share from a laptop in Chrome or Edge, or tap 📺 to watch a YouTube link together", 5000)}
+            aria-label="Share screen (not available on this phone)"
+            title="Share screen from a laptop in Chrome or Edge"
           >
-            <Icon name="tv" />
+            <Icon name="screen" />
           </button>
         )}
+        <button
+          className={`round ${panel === "watch" ? "active" : ""}`}
+          onClick={() => toggle("watch")}
+          aria-label="Watch a link together"
+          title="Watch a YouTube or Shorts link together"
+        >
+          <Icon name="tv" />
+        </button>
         <span className="sep" aria-hidden="true" />
         {movie && (
           <button
@@ -907,72 +941,170 @@ function useStored<T extends string | boolean>(key: string, initial: T): [T, (v:
   return [value, set];
 }
 
-// ---------------------------------------------------------------- movie mode faces
+// ---------------------------------------------------------------- floating faces
 
 type FaceSize = "min" | "small" | "normal" | "max" | "custom";
-type FaceItem = { x?: number; y?: number; size: FaceSize; w?: number; pinned?: boolean };
+/**
+ * One person's bubble as the user left it, remembered by name. Movie mode (key "faces"): x, y are shares of the screen
+ * and w is pixels (bubbles are 3:4). Normal call (key "faces:call"): x, y, w and h are all shares of the call area, so
+ * a layout survives rotation and window resizes. ar is the shape (width / height) the user resized it to, so a bubble
+ * keeps its shape on a screen of another shape. t is when the user last moved or sized it: it goes on top of a bubble
+ * of the same size, so a dragged bubble never disappears behind another one.
+ */
+type FaceItem = {
+  x?: number;
+  y?: number;
+  size: FaceSize;
+  w?: number;
+  h?: number;
+  ar?: number;
+  t?: number;
+  pinned?: boolean;
+  prev?: FaceSize;
+};
 type FaceLayout = Record<string, FaceItem>;
+type FaceMode = "call" | "theater";
+type Rect = { x: number; y: number; w: number; h: number };
+type Box = { w: number; h: number };
 const ME = "__me";
 
 /** Each person's bubble position/size, remembered by name so it survives reloads and tomorrow's call. */
-function useFaceLayout() {
+function useFaceLayout(storeKey: string) {
+  const key = `reelroom:${storeKey}`;
   const [layout, setLayout] = useState<FaceLayout>(() => {
     try {
-      return JSON.parse(localStorage.getItem("reelroom:faces") ?? "{}") as FaceLayout;
+      return JSON.parse(localStorage.getItem(key) ?? "{}") as FaceLayout;
     } catch {
       return {};
     }
   });
   const save = (next: FaceLayout) => {
-    setLayout(next);
     try {
-      localStorage.setItem("reelroom:faces", JSON.stringify(next));
+      localStorage.setItem(key, JSON.stringify(next));
     } catch {}
   };
   return {
     layout,
-    update: (key: string, patch: Partial<FaceItem>) =>
+    update: (name: string, patch: Partial<FaceItem>) =>
       setLayout((cur) => {
-        const base: FaceItem = cur[key] ?? { size: "normal" };
-        const next: FaceLayout = { ...cur, [key]: { ...base, ...patch } };
-        try {
-          localStorage.setItem("reelroom:faces", JSON.stringify(next));
-        } catch {}
+        const base: FaceItem = cur[name] ?? { size: "normal" };
+        const next: FaceLayout = { ...cur, [name]: { ...base, ...patch } };
+        save(next);
         return next;
       }),
-    reset: () => save({}),
+    /** Back to the default spot and size for one person. */
+    forget: (name: string) =>
+      setLayout((cur) => {
+        const next = { ...cur };
+        delete next[name];
+        save(next);
+        return next;
+      }),
+    reset: () => {
+      setLayout({});
+      save({});
+    },
   };
 }
 
-function useViewport() {
-  const [vp, setVp] = useState({ w: 1024, h: 768 });
+/** The size of an element, kept up to date (window resize, rotation, panels opening). */
+function useBox(ref: React.RefObject<HTMLElement | null>): Box {
+  const [box, setBox] = useState<Box>({ w: 0, h: 0 });
   useEffect(() => {
-    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    const el = ref.current;
+    if (!el) return;
+    const on = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+    };
     on();
-    window.addEventListener("resize", on);
+    const ro = new ResizeObserver(on);
+    ro.observe(el);
     window.addEventListener("orientationchange", on);
     return () => {
-      window.removeEventListener("resize", on);
+      ro.disconnect();
       window.removeEventListener("orientationchange", on);
     };
-  }, []);
-  return vp;
+  }, [ref]);
+  return box;
 }
 
 const DOT = 40;
-const EDGE = 8;
+const MIN_W = 64;
+const GAP = 10;
 
-function faceWidth(item: FaceItem, vp: { w: number; h: number }, self: boolean) {
+/** Movie mode: a bubble's width from its size choice (3:4 bubbles). */
+function faceWidth(item: FaceItem, box: Box) {
   if (item.size === "min") return DOT;
   // Size by the short side, so a phone held sideways still gets small bubbles.
-  const short = Math.min(vp.w, vp.h);
+  const short = Math.min(box.w, box.h);
   const normal = short >= 600 ? 176 : short >= 420 ? 128 : 96; // your own bubble is the same as everyone else's
-  void self;
-  const maxW = Math.min(vp.w * 0.4, vp.h * 0.7 * 0.75); // still floats; keeps 3:4 inside the screen
+  const maxW = Math.min(box.w * 0.4, box.h * 0.7 * 0.75); // still floats; keeps 3:4 inside the screen
   if (item.size === "max") return Math.max(normal, maxW);
   if (item.size === "small") return Math.max(72, Math.round(normal * 0.6));
-  if (item.size === "custom" && item.w) return Math.min(Math.max(64, item.w), vp.w * 0.9, vp.h * 0.9 * 0.75);
+  if (item.size === "custom" && item.w) return Math.min(Math.max(MIN_W, item.w), box.w * 0.9, box.h * 0.9 * 0.75);
   return normal;
+}
+
+/** Normal call: the small corner picture (3:4), like the old two-person layout. */
+function cornerSize(box: Box) {
+  let w = Math.min(230, Math.max(96, box.w * 0.26));
+  if ((w * 4) / 3 > box.h * 0.45) w = Math.max(64, (box.h * 0.45 * 3) / 4); // phone held sideways
+  return { w, h: (w * 4) / 3 };
+}
+
+/**
+ * Normal call: where bubbles go before the user moves them. It looks like the old tiles: with two people the other
+ * person fills the area and you're a small picture in the corner (swap flips that); alone, you're in the corner next to
+ * the invite card; three or four people get a tidy grid.
+ */
+function callLayout(keys: string[], meShown: boolean, others: number, box: Box, swap: boolean) {
+  const out = new Map<string, Rect>();
+  const full: Rect = { x: 0, y: 0, w: box.w, h: box.h };
+  const c = cornerSize(box);
+  const corner: Rect = { x: box.w - 12 - c.w, y: box.h - 12 - c.h, ...c };
+  if (others === 0) {
+    if (meShown) out.set(ME, corner);
+    return out;
+  }
+  if (others === 1) {
+    const other = keys.find((k) => k !== ME)!;
+    if (!meShown) out.set(other, full);
+    else {
+      out.set(swap ? ME : other, full);
+      out.set(swap ? other : ME, corner);
+    }
+    return out;
+  }
+  const n = keys.length;
+  const wide = box.w >= 800;
+  const sideways = box.h < 480 && box.w > box.h; // phone held sideways: one row
+  const cols = sideways ? n : n <= 2 ? (wide ? n : 1) : n === 3 ? (wide ? 3 : 2) : 2;
+  const rows = Math.ceil(n / cols);
+  const cw = (box.w - GAP * (cols - 1)) / cols;
+  const ch = (box.h - GAP * (rows - 1)) / rows;
+  keys.forEach((k, i) => {
+    const row = Math.floor(i / cols);
+    const inRow = Math.min(cols, n - row * cols); // a shorter last row is centered
+    const col = i % cols;
+    const left = (box.w - (inRow * cw + GAP * (inRow - 1))) / 2;
+    out.set(k, { x: left + col * (cw + GAP), y: row * (ch + GAP), w: cw, h: ch });
+  });
+  return out;
+}
+
+/** Keep a bubble fully inside the box: shrink it (same shape) if it's too big, then move it in. */
+function fitRect(r: Rect, box: Box, edge: number): Rect {
+  const k = Math.min(1, (box.w - 2 * edge) / r.w, (box.h - 2 * edge) / r.h);
+  const w = Math.max(1, r.w * k);
+  const h = Math.max(1, r.h * k);
+  return {
+    x: Math.min(Math.max(edge, r.x), Math.max(edge, box.w - w - edge)),
+    y: Math.min(Math.max(edge, r.y), Math.max(edge, box.h - h - edge)),
+    w,
+    h,
+  };
 }
 
 type Face = {
@@ -980,309 +1112,518 @@ type Face = {
   key: string;
   name: string;
   self: boolean;
+  host?: boolean;
   speaking: boolean;
   micOn: boolean;
   camOn: boolean;
   stream: MediaStream | null;
   mirror?: boolean;
-  interrupted?: boolean;
+  /** A short note on the bubble: connecting, on another call, switched apps or voice paused (soft = calm, not a warning). */
+  status?: { text: string; soft?: boolean; dim?: boolean; connecting?: boolean } | null;
+  away?: boolean; // their picture is frozen (switched apps, or a call took the camera): dim it
+  clock?: string | null;
 };
 
 /**
- * Movie mode: every face is its own floating window over the full-screen video (no layout space).
- * Drag anywhere, minimize / normal / maximize per person, double-tap to maximize, corner handle to resize.
- * People you haven't placed follow the auto rule: max 3 visible, the active speaker swaps in.
+ * Every face is its own floating window: drag it anywhere, pinch or use the corner handle to resize, minimize / normal
+ * / maximize per person, double-tap to maximize. Normal call ("call"): everyone over the call background, laid out
+ * like tiles until moved. Movie mode ("theater"): over the full-screen video; people you haven't placed follow the auto
+ * rule (max 3 visible, the active speaker swaps in).
  */
 function Faces({
   v,
+  mode,
   showMe,
   myInitial,
   faces,
   onStrike,
   couple = false,
+  isHost = false,
+  now = 0,
+  onRemove,
+  swap = false,
+  onSwap,
 }: {
   v: CallView;
+  mode: FaceMode;
   showMe: boolean;
   myInitial: string;
   faces: ReturnType<typeof useFaceLayout>;
   onStrike: (id: string) => void;
   /** Couple rooms: your partner's camera always stays visible, so "minimize" makes it small, never a dot. */
   couple?: boolean;
+  isHost?: boolean;
+  now?: number;
+  onRemove?: (id: string) => void;
+  /** Normal call with two people: who is big (you or them) while neither bubble has been moved. */
+  swap?: boolean;
+  onSwap?: () => void;
 }) {
-  const vp = useViewport();
-  const { layout: saved, update } = faces;
+  const layerRef = useRef<HTMLDivElement>(null);
+  const box = useBox(layerRef);
+  const call = mode === "call";
+  const edge = call ? 0 : 8;
+  const { layout: saved, update, forget } = faces;
   const layout: FaceLayout = couple
     ? Object.fromEntries(Object.entries(saved).map(([k, it]) => [k, k !== ME && it.size === "min" ? { ...it, size: "small" as const } : it]))
     : saved;
 
-  // Everyone, with the auto rule applied to people the user hasn't placed.
   const me: Face = {
     id: v.selfId,
     key: ME,
     name: myInitial,
     self: true,
+    host: v.role === "host",
     speaking: false,
     micOn: v.micOn,
-    camOn: v.camOn,
+    camOn: v.camOn && !v.listenMode,
     stream: v.localCam,
     mirror: v.facing === "user",
   };
-  const ranked = v.peers.filter((p) => !p.screenOnly).sort((a, b) => Number(b.speaking) - Number(a.speaking) || b.lastSpokeAt - a.lastSpokeAt);
-  const isMin = (name: string) => layout[name]?.size === "min";
-  const isManual = (name: string) => !!layout[name]?.pinned && !isMin(name);
-  let autoSlots = 3 - (showMe && !isMin(ME) ? 1 : 0) - ranked.filter((p) => isManual(p.name)).length;
-  const shown: Face[] = [];
-  if (showMe) shown.push(me);
-  for (const p of ranked) {
-    const f: Face = {
+  const people = v.peers.filter((p) => !p.screenOnly);
+  // Bubbles are remembered by name; two people with the same name (two "Friend"s) each get their own.
+  const named = new Map<string, number>();
+  for (const p of people) named.set(p.name, (named.get(p.name) ?? 0) + 1);
+  const keyOf = (p: PeerView) => ((named.get(p.name) ?? 0) > 1 ? `${p.name}#${p.id.slice(0, 8)}` : p.name);
+  const toFace = (p: PeerView): Face => {
+    // Only a paused camera or a hidden app freezes their picture (dimmed). A paused voice alone keeps the live video
+    // with a small note: they're on a phone call and came back here.
+    const status: Face["status"] =
+      p.connection !== "connected"
+        ? { text: p.connection === "failed" ? "Reconnecting…" : "Connecting…", connecting: true }
+        : p.camPaused
+          ? { text: "On another call", dim: true }
+          : p.away
+            ? { text: p.voicePaused ? "On a phone call, back soon" : "Switched apps, back soon", soft: true, dim: true }
+            : p.voicePaused
+              ? { text: "🔇 On a phone call, voice paused", soft: true }
+              : null;
+    return {
       id: p.id,
-      key: p.name,
+      key: keyOf(p),
       name: p.name,
       self: false,
+      host: p.host,
       speaking: p.speaking,
       micOn: p.micOn,
-      camOn: p.camOn,
+      camOn: p.camOn && !v.listenMode,
       stream: p.camStream,
-      interrupted: p.interrupted,
+      status,
+      away: !!status?.dim,
+      clock: call ? thereTime(p.tz, now) : null,
     };
-    if (isMin(p.name) || isManual(p.name)) shown.push(f); // minimized never count; placed ones always stay
-    else if (autoSlots > 0) {
-      shown.push(f);
-      autoSlots--;
+  };
+
+  const isMin = (key: string) => layout[key]?.size === "min";
+  const shown: Face[] = [];
+  if (call) {
+    if (showMe) shown.push(me);
+    for (const p of people) shown.push(toFace(p));
+  } else {
+    // Movie mode: everyone, with the auto rule applied to people the user hasn't placed.
+    const ranked = [...people].sort((a, b) => Number(b.speaking) - Number(a.speaking) || b.lastSpokeAt - a.lastSpokeAt);
+    const isManual = (key: string) => !!layout[key]?.pinned && !isMin(key);
+    let autoSlots = 3 - (showMe && !isMin(ME) ? 1 : 0) - ranked.filter((p) => isManual(keyOf(p))).length;
+    if (showMe) shown.push(me);
+    for (const p of ranked) {
+      const f = toFace(p);
+      if (isMin(f.key) || isManual(f.key)) shown.push(f); // minimized never count; placed ones always stay
+      else if (autoSlots > 0) {
+        shown.push(f);
+        autoSlots--;
+      }
     }
   }
 
-  // Default spots: stacked from the top-right, without overlapping each other.
-  const positions = new Map<string, { x: number; y: number; w: number; h: number }>();
-  let col = 0;
-  let y = 64;
-  let colW = 0;
-  for (const f of shown) {
-    const item = layout[f.key] ?? { size: "normal" };
-    const w = faceWidth(item, vp, f.self);
-    const h = item.size === "min" ? DOT : Math.round((w * 4) / 3);
-    let x: number;
-    let top: number;
-    if (item.x !== undefined && item.y !== undefined) {
-      x = item.x * vp.w;
-      top = item.y * vp.h;
-    } else {
-      if (y + h > vp.h - 96 && y > 64) {
-        col++;
-        y = 64;
-        colW = 0;
+  // Where each bubble goes, in pixels of this layer.
+  const rects = new Map<string, Rect>();
+  if (box.w > 0 && box.h > 0) {
+    if (call) {
+      const auto = callLayout(shown.map((f) => f.key), showMe, people.length, box, swap);
+      for (const f of shown) {
+        const it = layout[f.key];
+        const a = auto.get(f.key) ?? { x: 0, y: 0, ...cornerSize(box) };
+        let r: Rect = a;
+        if (it?.size === "max") r = { x: 0, y: 0, w: box.w, h: box.h };
+        else if (it?.size === "min" || it?.size === "small") {
+          const s = it.size === "min" ? { w: DOT, h: DOT } : cornerSize(box);
+          const pad = a.w > s.w + 24 ? 12 : 0; // tucked into the corner of its usual spot
+          r = { x: a.x + pad, y: a.y + pad, ...s };
+        } else if (it?.size === "custom" && it.w && it.h) {
+          // Same shape as the user left it, and the same share of the call area, on a screen of any shape.
+          const area = it.w * box.w * it.h * box.h;
+          const ar = it.ar ?? (it.w * box.w) / (it.h * box.h);
+          r = { x: a.x, y: a.y, w: Math.sqrt(area * ar), h: Math.sqrt(area / ar) };
+        }
+        if (it?.size !== "max" && it?.x !== undefined && it.y !== undefined) r = { ...r, x: it.x * box.w, y: it.y * box.h };
+        rects.set(f.key, fitRect(r, box, edge));
       }
-      colW = Math.max(colW, w);
-      x = vp.w - EDGE - w - col * (colW + 10);
-      top = y;
-      y += h + 10;
+    } else {
+      // Default spots: stacked from the top-right, without overlapping each other.
+      let col = 0;
+      let y = 64;
+      let colW = 0;
+      for (const f of shown) {
+        const item = layout[f.key] ?? { size: "normal" };
+        const w = faceWidth(item, box);
+        const h = item.size === "min" ? DOT : Math.round((w * 4) / 3);
+        let x: number;
+        let top: number;
+        if (item.x !== undefined && item.y !== undefined) {
+          x = item.x * box.w;
+          top = item.y * box.h;
+        } else {
+          if (y + h > box.h - 96 && y > 64) {
+            col++;
+            y = 64;
+            colW = 0;
+          }
+          colW = Math.max(colW, w);
+          x = box.w - edge - w - col * (colW + 10);
+          top = y;
+          y += h + 10;
+        }
+        rects.set(f.key, fitRect({ x, y: top, w, h }, box, edge)); // always on screen, also after a rotation
+      }
     }
-    // Always keep it on screen (also after a resize or rotation).
-    x = Math.min(Math.max(EDGE, x), Math.max(EDGE, vp.w - w - EDGE));
-    top = Math.min(Math.max(EDGE, top), Math.max(EDGE, vp.h - h - EDGE));
-    positions.set(f.key, { x, y: top, w, h });
   }
+
+  // A smaller bubble always sits on top of a bigger one (z-index, so videos aren't moved around in the page). About the
+  // same size (within ~10%): the one the user moved or sized last is on top, so it can't vanish behind another.
+  const visible = shown.filter((f) => rects.has(f.key));
+  const sizeStep = (k: string) => Math.round(Math.log(Math.max(1, rects.get(k)!.w * rects.get(k)!.h)) / Math.log(1.1));
+  const touched = (k: string) => layout[k]?.t ?? 0;
+  const z = new Map(
+    [...visible]
+      .sort((a, b) => sizeStep(b.key) - sizeStep(a.key) || touched(a.key) - touched(b.key))
+      .map((f, i) => [f.key, i + 1]),
+  );
+  const isAuto = (key: string) => !layout[key] || (layout[key].size === "normal" && layout[key].x === undefined);
+  const swapOn = call && !!onSwap && showMe && people.length === 1 && shown.every((f) => isAuto(f.key));
+  const smallKey = swapOn ? (swap ? shown.find((f) => !f.self)?.key : ME) : undefined;
+
+  const setSize = (key: string, size: FaceSize | "restore") => {
+    const cur = saved[key] ?? { size: "normal" };
+    if (size === "restore") return update(key, { size: cur.prev ?? "normal", prev: undefined });
+    if (size === "normal")
+      return call ? forget(key) : update(key, { size, w: undefined, h: undefined, ar: undefined, prev: undefined });
+    // Remember the size before maximizing or minimizing, so double-tap / tap brings exactly that back.
+    const prev = cur.size === "max" || cur.size === "min" ? cur.prev : cur.size;
+    update(key, { size, prev, t: Date.now(), ...(size === "max" ? { pinned: true } : {}) });
+  };
+
+  /** Save where the user left a bubble, in this mode's units. */
+  const place = (key: string, r: Rect, resized: boolean) => {
+    if (!box.w || !box.h) return;
+    const pos = { x: r.x / box.w, y: r.y / box.h, pinned: true, t: Date.now() };
+    if (!resized) update(key, pos);
+    else if (call) update(key, { ...pos, size: "custom", w: r.w / box.w, h: r.h / box.h, ar: r.w / r.h });
+    else update(key, { ...pos, size: "custom", w: r.w });
+  };
 
   return (
-    <div className="faces" aria-label="Friends">
-      {shown.map((f) => (
+    // "faces-call", not "call": the page-wide .call rule (100dvh column) would make this layer cover the dock.
+    <div ref={layerRef} className={`faces ${call ? "faces-call" : ""}`} aria-label="Faces">
+      {visible.map((f) => (
         <FaceBubble
-          key={f.key}
+          key={f.id}
           face={f}
           item={layout[f.key] ?? { size: "normal" }}
-          pos={positions.get(f.key)!}
-          vp={vp}
-          update={(patch) => update(f.key, patch)}
+          pos={rects.get(f.key)!}
+          z={z.get(f.key) ?? 1}
+          box={box}
+          edge={edge}
+          setSize={(size) => setSize(f.key, size)} // normal call: "normal" puts it back in its usual spot and size
+          place={(r, resized) => place(f.key, r, resized)}
           onStrike={() => onStrike(f.id)}
+          onRemove={call && isHost && !f.self && !f.host && onRemove ? () => onRemove(f.id) : undefined}
+          extra={
+            f.key === smallKey ? (
+              <button className="duo-swap" onClick={onSwap} aria-label="Swap the big and small picture" title="Swap">
+                <Icon name="flip" size={16} />
+              </button>
+            ) : null
+          }
         />
       ))}
     </div>
   );
 }
 
+type Pt = { x: number; y: number };
+type Gesture = {
+  mode: "move" | "resize" | "pinch";
+  start: Rect; // where the bubble was when this gesture (or the pinch) began
+  cur: Rect; // what's painted now
+  pts: Map<number, Pt & { x0: number; y0: number }>;
+  moved: boolean;
+  d0: number; // pinch: finger distance at the start
+  m0: Pt; // pinch: finger midpoint at the start
+  done: boolean; // pinch ended: wait for the other finger to lift, then stop
+};
+
 function FaceBubble({
   face,
   item,
   pos,
-  vp,
-  update,
+  z,
+  box,
+  edge,
+  setSize,
+  place,
   onStrike,
+  onRemove,
+  extra,
 }: {
   face: Face;
   item: FaceItem;
-  pos: { x: number; y: number; w: number; h: number };
-  vp: { w: number; h: number };
-  update: (patch: Partial<FaceItem>) => void;
+  pos: Rect;
+  z: number;
+  box: Box;
+  edge: number;
+  setSize: (size: FaceSize | "restore") => void;
+  place: (r: Rect, resized: boolean) => void;
   onStrike: () => void;
+  onRemove?: () => void;
+  extra?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const g = useRef<{ mode: "move" | "resize"; x: number; y: number; moved: boolean } | null>(null);
+  const g = useRef<Gesture | null>(null);
   const lastTap = useRef(0);
   const [tools, setTools] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const toolsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const live = useRef({ pos, box, edge, place, setSize, min: false, max: false });
   const min = item.size === "min";
-  const label = face.self ? "You" : face.name;
+  live.current = { pos, box, edge, place, setSize, min, max: item.size === "max" };
+  const label = `${face.self ? "You" : face.name}${face.host ? " 👑" : ""}`;
+  const stopRef = useRef<() => void>(() => {});
+  useEffect(() => () => stopRef.current(), []);
 
-  const begin = (mode: "move" | "resize") => (e: React.PointerEvent) => {
-    if (mode === "move" && (e.target as HTMLElement).closest(".face-tools, .face-resize")) return;
+  const paint = (r: Rect) => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.left = `${r.x}px`;
+    el.style.top = `${r.y}px`;
+    el.style.width = `${r.w}px`;
+    el.style.height = `${r.h}px`;
+  };
+
+  /** Resize around a fixed point, keeping the bubble's shape and keeping it inside the screen. */
+  const scaled = (s: Rect, k: number, cx: number, cy: number): Rect => {
+    const { box: b, edge: e } = live.current;
+    const most = Math.min((b.w - 2 * e) / s.w, (b.h - 2 * e) / s.h);
+    const kk = Math.min(Math.max(k, MIN_W / s.w), Math.max(most, MIN_W / s.w));
+    const w = s.w * kk;
+    const h = s.h * kk;
+    return { x: cx - w / 2, y: cy - h / 2, w, h };
+  };
+
+  const begin = (e: React.PointerEvent) => {
+    const t = e.target as HTMLElement;
+    const resize = !!t.closest(".face-resize");
+    if (!resize && t.closest("button, .face-tools, .tile-remove")) return; // the bubble's own buttons
+    if (g.current || e.button > 0) return;
     e.stopPropagation();
-    g.current = { mode, x: e.clientX, y: e.clientY, moved: false };
+    const start = { ...live.current.pos };
+    g.current = {
+      mode: resize ? "resize" : "move",
+      start,
+      cur: start,
+      pts: new Map([[e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }]]),
+      moved: false,
+      d0: 0,
+      m0: { x: 0, y: 0 },
+      done: false,
+    };
     try {
       ref.current?.setPointerCapture(e.pointerId);
     } catch {}
+    // Follow the fingers on the whole window: a second finger may land outside a small bubble.
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    stopRef.current = stop;
   };
-  const move = (e: React.PointerEvent) => {
-    const d = g.current;
-    const el = ref.current;
-    if (!d || !el) return;
-    const dx = e.clientX - d.x;
-    const dy = e.clientY - d.y;
-    if (Math.abs(dx) + Math.abs(dy) > 6) d.moved = true;
-    if (!d.moved) return;
-    if (d.mode === "move") el.style.transform = `translate(${dx}px, ${dy}px)`;
-    else el.style.width = `${Math.max(64, pos.w + Math.max(dx, (dy * 3) / 4))}px`;
-  };
-  const end = (e: React.PointerEvent) => {
-    const d = g.current;
+
+  function stop() {
+    window.removeEventListener("pointerdown", onDown, true);
+    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("pointerup", onUp, true);
+    window.removeEventListener("pointercancel", onCancel, true);
+    stopRef.current = () => {};
     g.current = null;
-    const el = ref.current;
-    if (!d || !el) return;
-    if (d.mode === "resize") {
-      const w = el.getBoundingClientRect().width;
-      el.style.width = "";
-      if (d.moved) update({ size: "custom", w, pinned: true });
+    setDragging(false);
+  }
+
+  function startPinch(d: Gesture) {
+    const [a, b] = [...d.pts.values()];
+    d.mode = "pinch";
+    d.start = { ...d.cur };
+    d.d0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    d.m0 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    d.moved = true;
+    setDragging(true);
+  }
+
+  // A second finger anywhere on the screen turns a drag into a pinch on this bubble.
+  function onDown(e: PointerEvent) {
+    const d = g.current;
+    if (!d || d.done || d.mode === "resize" || d.pts.size >= 2 || live.current.min) return;
+    e.stopPropagation(); // it's ours: don't let the video, drawing or a heart tap see it
+    e.preventDefault();
+    d.pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    try {
+      ref.current?.setPointerCapture(e.pointerId);
+    } catch {}
+    startPinch(d);
+  }
+
+  function onMove(e: PointerEvent) {
+    const d = g.current;
+    const p = d?.pts.get(e.pointerId);
+    if (!d || !p || d.done) return;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (d.mode === "pinch") {
+      const [a, b] = [...d.pts.values()];
+      const k = Math.hypot(a.x - b.x, a.y - b.y) / d.d0;
+      const mx = (a.x + b.x) / 2 - d.m0.x;
+      const my = (a.y + b.y) / 2 - d.m0.y;
+      d.cur = scaled(d.start, k, d.start.x + d.start.w / 2 + mx, d.start.y + d.start.h / 2 + my);
+      paint(d.cur);
       return;
     }
-    if (d.moved) {
-      const r = el.getBoundingClientRect();
-      el.style.transform = "";
-      let x = r.left;
-      let y = r.top;
-      // Soft snap to an edge when dropped close to it.
-      if (x < EDGE + 16) x = EDGE;
-      if (y < EDGE + 16) y = EDGE;
-      if (vp.w - (x + r.width) < EDGE + 16) x = vp.w - r.width - EDGE;
-      if (vp.h - (y + r.height) < EDGE + 16) y = vp.h - r.height - EDGE;
-      update({ x: x / vp.w, y: y / vp.h, pinned: true });
-      return;
+    const dx = p.x - p.x0;
+    const dy = p.y - p.y0;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) <= 6) return;
+    if (!d.moved) setDragging(true);
+    d.moved = true;
+    const s = d.start;
+    if (d.mode === "move") d.cur = { ...s, x: s.x + dx, y: s.y + dy };
+    else {
+      // Corner handle: grow or shrink from the top-left corner, same shape.
+      const k = Math.max((s.w + dx) / s.w, (s.h + dy) / s.h);
+      const r = scaled(s, k, 0, 0);
+      d.cur = { x: s.x, y: s.y, w: r.w, h: r.h };
     }
-    // A tap.
-    if (min) return update({ size: "normal" });
-    const now = performance.now();
-    if (now - lastTap.current < 320) {
+    paint(d.cur);
+  }
+
+  function onUp(e: PointerEvent) {
+    const d = g.current;
+    if (!d || !d.pts.has(e.pointerId)) return;
+    d.pts.delete(e.pointerId);
+    if (d.mode === "pinch" && !d.done) {
+      d.done = true; // lifting one finger ends the pinch; the other one just has to let go
+      commit(d, true);
+    }
+    if (d.pts.size > 0) return;
+    if (!d.done) {
+      if (d.moved) commit(d, d.mode === "resize");
+      else tap();
+    }
+    stop();
+  }
+
+  function onCancel(e: PointerEvent) {
+    const d = g.current;
+    if (!d || !d.pts.has(e.pointerId)) return;
+    paint(live.current.pos); // put it back where it was
+    stop();
+  }
+
+  function commit(d: Gesture, resized: boolean) {
+    const { box: b, edge: e } = live.current;
+    let { x, y } = d.cur;
+    const { w, h } = d.cur;
+    // Soft snap to an edge when dropped close to it.
+    if (x < e + 16) x = e;
+    if (y < e + 16) y = e;
+    if (b.w - (x + w) < e + 16) x = b.w - w - e;
+    if (b.h - (y + h) < e + 16) y = b.h - h - e;
+    const r = fitRect({ x, y, w, h }, b, e);
+    const p = live.current.pos;
+    const same = Math.abs(r.x - p.x) + Math.abs(r.y - p.y) + Math.abs(r.w - p.w) + Math.abs(r.h - p.h) < 2;
+    if (!same) live.current.place(r, resized); // a bubble that couldn't move (it fills the area) stays as it was
+    // React paints the saved spot. If nothing changed, it won't: put it back ourselves.
+    requestAnimationFrame(() => paint(live.current.pos));
+  }
+
+  function tap() {
+    if (live.current.min) return live.current.setSize("restore");
+    const t = performance.now();
+    if (t - lastTap.current < 320) {
       lastTap.current = 0;
-      update({ size: item.size === "max" ? "normal" : "max", pinned: true });
+      live.current.setSize(live.current.max ? "restore" : "max"); // double-tap: maximize, and back
       return;
     }
-    lastTap.current = now;
+    lastTap.current = t;
     setTools(true);
     if (toolsTimer.current) clearTimeout(toolsTimer.current);
     toolsTimer.current = setTimeout(() => setTools(false), 3000);
-    void e;
-  };
+  }
 
-  const style: React.CSSProperties = {
-    left: pos.x,
-    top: pos.y,
-    width: pos.w,
-    height: min ? DOT : undefined,
-  };
+  const small = item.size === "small" || (!min && pos.w < 120);
+  const style: React.CSSProperties = { left: pos.x, top: pos.y, width: pos.w, height: pos.h, zIndex: dragging ? 50 : z };
 
   return (
     <div
       ref={ref}
-      className={`face ${min ? "min" : ""} ${item.size === "small" ? "small" : ""} ${item.size === "max" ? "max" : ""} ${face.self ? "self" : ""} ${face.speaking ? "speaking" : ""} ${tools ? "tools-on" : ""}`}
+      className={`face ${min ? "min" : ""} ${small ? "small" : ""} ${item.size === "max" ? "max" : ""} ${face.self ? "self" : ""} ${face.speaking ? "speaking" : ""} ${tools ? "tools-on" : ""} ${face.away ? "away" : ""} ${face.status?.connecting ? "connecting" : ""} ${dragging ? "dragging" : ""}`}
       style={style}
-      onPointerDown={begin("move")}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={() => {
-        g.current = null;
-        if (ref.current) {
-          ref.current.style.transform = "";
-          ref.current.style.width = "";
-        }
-      }}
+      onPointerDown={begin}
       title={min ? `${label} (tap to show)` : label}
       data-name={label}
       data-face={face.id}
       data-face-self={face.self ? "" : undefined}
     >
       {min ? (
-        <span className="face-dot">{(face.self ? face.name : face.name).slice(0, 1).toUpperCase()}</span>
+        <span className="face-dot">{face.name.slice(0, 1).toUpperCase()}</span>
       ) : (
         <>
           {/* Video is only rendered for visible, non-minimized faces (saves battery). */}
           {face.camOn && face.stream ? (
             <Video stream={face.stream} mirror={face.mirror} />
           ) : (
-            <div className="avatar">{face.name.slice(0, 1).toUpperCase()}</div>
+            <div className="avatar" style={{ "--hue": hueOf(face.name) } as React.CSSProperties}>
+              {face.name.slice(0, 1).toUpperCase()}
+            </div>
           )}
-          <span className="label">
+          <span className={`label ${face.micOn ? "" : "muted"}`}>
             {!face.micOn && <Icon name="micOff" size={12} />} {label}
           </span>
-          {face.interrupted && <span className="status">On another call</span>}
+          {face.status && <span className={`status ${face.status.soft ? "soft" : ""}`}>{face.status.text}</span>}
+          {face.clock && !small && <span className="clock">{face.clock}</span>}
+          {onRemove && !small && !extra && (
+            <span className="tile-remove">
+              <ConfirmButton label="Remove" ask={`Remove ${face.name}?`} onYes={onRemove} className="tool round-x" />
+            </span>
+          )}
           <div className="face-tools">
             <button className="bubble-tool" onClick={onStrike} aria-label={`Throw something at ${label}`}>
               💥
             </button>
-            <button className="bubble-tool" onClick={() => update({ size: "min" })} aria-label={`Minimize ${label}`}>
+            <button className="bubble-tool" onClick={() => setSize("min")} aria-label={`Minimize ${label}`}>
               –
+            </button>
+            <button className="bubble-tool" onClick={() => setSize("normal")} aria-label={`Normal size ${label}`}>
+              ▫
             </button>
             <button
               className="bubble-tool"
-              onClick={() => update({ size: "normal", w: undefined })}
-              aria-label={`Normal size ${label}`}
+              onClick={() => setSize(item.size === "max" ? "restore" : "max")}
+              aria-label={item.size === "max" ? `Restore ${label}` : `Maximize ${label}`}
             >
-              ▫
-            </button>
-            <button className="bubble-tool" onClick={() => update({ size: "max", pinned: true })} aria-label={`Maximize ${label}`}>
               ⤢
             </button>
           </div>
-          <span className="face-resize" onPointerDown={begin("resize")} aria-hidden="true" />
+          {extra}
+          <span className="face-resize" aria-hidden="true" />
         </>
       )}
     </div>
-  );
-}
-
-function PeerTile({
-  p,
-  clock,
-  onRemove,
-  onFace,
-  extra,
-}: {
-  p: PeerView;
-  clock?: string | null;
-  onRemove?: () => void;
-  onFace?: () => void;
-  extra?: React.ReactNode;
-}) {
-  const status =
-    p.connection !== "connected"
-      ? p.connection === "failed"
-        ? "Reconnecting…"
-        : "Connecting…"
-      : p.interrupted
-        ? `${p.name} is on another call`
-        : null;
-  return (
-    <Tile
-      faceId={p.id}
-      onFace={onFace}
-      name={p.host ? `${p.name} 👑` : p.name}
-      camOn={p.camOn}
-      micOn={p.micOn}
-      stream={p.camStream}
-      speaking={p.speaking}
-      status={status}
-      clock={clock}
-      onRemove={onRemove}
-      removeName={p.name}
-      extra={extra}
-    />
   );
 }
 
@@ -1293,54 +1634,13 @@ function hueOf(name: string) {
   return h;
 }
 
-function Tile(props: {
-  name: string;
-  camOn: boolean;
-  micOn: boolean;
-  stream: MediaStream | null;
-  mirror?: boolean;
-  speaking?: boolean;
-  status?: string | null;
-  self?: boolean;
-  initial?: string;
-  clock?: string | null;
-  onRemove?: () => void;
-  removeName?: string;
-  faceId?: string;
-  onFace?: () => void;
-  /** Extra control drawn over the tile (the two-person swap button). */
-  extra?: React.ReactNode;
-}) {
-  return (
-    <div
-      className={`tile ${props.speaking ? "speaking" : ""} ${props.self ? "self" : ""} ${props.status ? "connecting" : ""}`}
-      data-face={props.faceId}
-      data-face-self={props.self ? "" : undefined}
-      onClick={(e) => !(e.target as HTMLElement).closest("button, input") && props.onFace?.()}
-    >
-      {props.onRemove && (
-        <span className="tile-remove">
-          <ConfirmButton label="Remove" ask={`Remove ${props.removeName}?`} onYes={props.onRemove} className="tool round-x" />
-        </span>
-      )}
-      {props.clock && <span className="clock">{props.clock}</span>}
-      {props.camOn && props.stream ? (
-        <Video stream={props.stream} mirror={props.mirror} />
-      ) : (
-        <div className="avatar" style={{ "--hue": hueOf(props.initial || props.name) } as React.CSSProperties}>
-          {(props.initial || props.name).slice(0, 1).toUpperCase()}
-        </div>
-      )}
-      <span className={`label ${props.micOn ? "" : "muted"}`}>
-        {!props.micOn && <Icon name="micOff" size={14} />} {props.name}
-      </span>
-      {props.status && <span className="status">{props.status}</span>}
-      {props.extra}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- sound settings
+
+const DUCK_CHOICES: [DuckStrength, string][] = [
+  ["light", "A little"],
+  ["medium", "Medium"],
+  ["strong", "A lot"],
+];
 
 function Mixer({
   call,
@@ -1400,11 +1700,28 @@ function Mixer({
 
       <label className="switch">
         <input type="checkbox" checked={v.duck} onChange={(e) => call.setDuck(e.target.checked)} />
-        <span>Lower reels while someone talks</span>
+        <span>Voice priority: lower reels while someone talks</span>
       </label>
+      {v.duck && (
+        <div className="duck-strength">
+          <div className="chips" role="group" aria-label="How much quieter the reels get">
+            {DUCK_CHOICES.map(([s, label]) => (
+              <button
+                key={s}
+                className={`chip ${v.duckStrength === s ? "on" : ""}`}
+                aria-pressed={v.duckStrength === s}
+                onClick={() => call.setDuckStrength(s)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="hint">How much quieter the reels get while a friend talks</span>
+        </div>
+      )}
       <label className="switch">
         <input type="checkbox" checked={showMe} onChange={(e) => setShowMe(e.target.checked)} />
-        <span>Show me (my face bubble while watching)</span>
+        <span>Show me (my own face bubble)</span>
       </label>
       <button className="ghost" onClick={resetLayout}>
         Reset face layout
