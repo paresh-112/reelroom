@@ -58,8 +58,8 @@ export function useStrikes({
   const level = useCallback(() => {
     const w = vRef.current;
     if (!set.current.sound || w.reelsVolume <= 0) return 0; // sound settings: reels at 0% means the app is muted
-    return Math.min(1, w.reelsVolume) * (w.duck && w.peers.some((p) => p.speaking) ? 0.3 : 1); // ducking: quieter while someone talks
-  }, []);
+    return Math.min(1, w.reelsVolume) * call.duckLevel(); // voice priority: quieter while someone talks
+  }, [call]);
 
   /** Draw one strike. `from` is null when I threw it. Returns the handle (long effects can be stopped). */
   const show = useCallback(

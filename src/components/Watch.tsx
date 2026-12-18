@@ -154,7 +154,19 @@ const fmt = (s: number) => {
  * The YouTube frame takes no touches (a cover sits on top), so every control goes through the shared state;
  * only when a phone blocks playback with sound do we let one tap through to the player to start it.
  */
-export function WatchStage({ w, volume, onTap }: { w: Watch; volume: number; onTap: () => void }) {
+export function WatchStage({
+  w,
+  volume,
+  duck,
+  onTap,
+}: {
+  w: Watch;
+  /** 0..100, the reels volume. */
+  volume: number;
+  /** Voice priority right now (1 = normal, lower while a friend talks). */
+  duck?: () => number;
+  onTap: () => void;
+}) {
   const { state } = w;
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
@@ -169,6 +181,8 @@ export function WatchStage({ w, volume, onTap }: { w: Watch; volume: number; onT
   stateRef.current = state;
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
+  const duckRef = useRef(duck);
+  duckRef.current = duck;
   const item = state.queue[state.i];
 
   // Create the player once.
@@ -272,15 +286,31 @@ export function WatchStage({ w, volume, onTap }: { w: Watch; volume: number; onT
     return () => clearInterval(t);
   }, [sync, ready]);
 
+  // Volume with voice priority: checked every 50 ms, so a friend's voice makes it glide down and back up in small
+  // steps instead of jumping. Only changes are sent to the player.
   useEffect(() => {
-    const p = player.current;
-    if (!p || !ready) return;
-    try {
-      p.setVolume(Math.round(volume));
-      if (volume <= 0) p.mute();
-      else p.unMute();
-    } catch {}
-  }, [volume, ready]);
+    if (!ready) return;
+    let sentVol = -1;
+    let sentBase = -1;
+    const apply = () => {
+      const p = player.current;
+      if (!p) return;
+      const base = volumeRef.current;
+      const want = Math.round(base * (duckRef.current?.() ?? 1));
+      try {
+        if (want !== sentVol) p.setVolume(want);
+        sentVol = want;
+        if (base !== sentBase) {
+          if (base <= 0) p.mute();
+          else p.unMute();
+        }
+        sentBase = base;
+      } catch {}
+    };
+    apply();
+    const t = setInterval(apply, 50);
+    return () => clearInterval(t);
+  }, [ready]);
 
   const seekBar = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

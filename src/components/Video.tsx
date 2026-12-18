@@ -29,7 +29,45 @@ export function Video({
     const el = ref.current;
     if (!el) return;
     if (el.srcObject !== stream) el.srcObject = stream;
-    if (stream) el.play().catch(() => {});
+    if (!stream) return;
+    el.play().catch(() => {});
+    // Phones pause videos while the page is in the background and don't always start them again, which leaves a
+    // frozen face. Play again when the page is back, when the picture resumes (unmute), or after any other pause.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const kick = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (document.visibilityState === "visible" && el.paused && el.srcObject === stream) el.play().catch(() => {});
+      }, 100);
+    };
+    const tracks = new Set<MediaStreamTrack>();
+    const watch = () => {
+      for (const t of stream.getVideoTracks())
+        if (!tracks.has(t)) {
+          tracks.add(t);
+          t.addEventListener("unmute", kick);
+        }
+    };
+    const onAdd = () => {
+      watch();
+      kick();
+    };
+    watch();
+    stream.addEventListener("addtrack", onAdd);
+    el.addEventListener("pause", kick);
+    document.addEventListener("visibilitychange", kick);
+    window.addEventListener("pageshow", kick);
+    window.addEventListener("focus", kick);
+    return () => {
+      if (timer) clearTimeout(timer);
+      for (const t of tracks) t.removeEventListener("unmute", kick);
+      stream.removeEventListener("addtrack", onAdd);
+      el.removeEventListener("pause", kick);
+      document.removeEventListener("visibilitychange", kick);
+      window.removeEventListener("pageshow", kick);
+      window.removeEventListener("focus", kick);
+    };
   }, [stream]);
 
   // Pick cover or contain from the picture's shape vs the box's shape. Both change: the box when the window or grid
